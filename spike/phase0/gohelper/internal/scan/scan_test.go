@@ -94,3 +94,10 @@ func TestTrimmedContent(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestTrimmedContentReversedBounds(t *testing.T) {
+	start, end, got := TrimmedContent("{{.User.}}", 2, 1)
+	if got != "" || start != end {
+		t.Fatalf("got start=%d end=%d text=%q, want empty range", start, end, got)
+	}
+}

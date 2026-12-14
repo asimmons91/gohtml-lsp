@@ -50,6 +50,11 @@ test('helper handshake, scan, diagnostics, and dot completion', async () => {
     const outside = await helper.completeAction({ uri, text, position: { line: 0, character: 0 } });
     assert.equal(outside.status, 'not-in-action');
     assert.deepEqual(outside.items, []);
+
+    // Cursor between the opening braces is inside the span but before content.
+    const beforeContent = await helper.completeAction({ uri, text: '{{.User.}}', position: { line: 0, character: 1 } });
+    assert.equal(beforeContent.status, 'unsupported');
+    assert.deepEqual(beforeContent.items, []);
   } finally {
     await helper.dispose();
   }

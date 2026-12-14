@@ -444,6 +444,9 @@ func (c *Cache) Complete(uri, text string, pos position.Position) CompletionResu
 	}
 
 	end := off
+	if end < action.ContentStartByte {
+		return CompletionResult{Status: "unsupported", Reason: "cursor is before action content", Items: empty}
+	}
 	if end > action.ContentEndByte {
 		end = action.ContentEndByte
 	}

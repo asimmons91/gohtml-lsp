@@ -67,7 +67,10 @@ function makeMapping(
 
 function replacePreservingNewlines(segment: string, filler: string): string {
   let out = '';
-  for (const ch of segment) out += ch === '\n' || ch === '\r' ? ch : filler;
+  for (let i = 0; i < segment.length; i++) {
+    const ch = segment[i];
+    out += ch === '\n' || ch === '\r' ? ch : filler;
+  }
   return out;
 }
 
@@ -223,9 +226,11 @@ function buildJsDocument(
   actions: TemplateAction[],
   id: string,
   languageId: 'typescript' | 'javascript',
+  prefix = '',
+  suffix = '',
 ): VirtualDocumentSpec {
   const pieces = splitRange(regionStart, regionEnd, actions);
-  let generated = '';
+  let generated = prefix;
   const mappings: CodeMapping[] = [];
   let state: JsState = { kind: 'code' };
   for (const piece of pieces) {
@@ -239,13 +244,14 @@ function buildJsDocument(
       state = advanceJsState(state, chunk);
     } else {
       const placeholder = state.kind === 'code'
-        ? (languageId === 'typescript' ? '(null as any)' : 'null')
+        ? (languageId === 'typescript' ? '(null as any)' : '/** @type {any} */ (null)')
         : 'x';
       generated += placeholder;
       mappings.push(makeMapping(piece.start, genStart, piece.end - piece.start, placeholder.length, DISABLED));
       // Placeholders are balanced, type-safe tokens and do not change host JS state.
     }
   }
+  generated += suffix;
   return { id, languageId, text: generated, mappings };
 }
 
@@ -440,6 +446,8 @@ export function analyzeTemplate(text: string): TemplateAnalysis {
   let handlerCount = 0;
   const STYLE_ATTR_PREFIX = '.gohtml-style { ';
   const STYLE_ATTR_SUFFIX = ' }';
+  const HANDLER_PREFIX = 'function __gohtml_handler(this: any, event: any) {\n';
+  const HANDLER_SUFFIX = '\n}';
 
   for (const block of prelim.rawBlocks) {
     if (block.tag === 'style') {
@@ -474,7 +482,18 @@ export function analyzeTemplate(text: string): TemplateAnalysis {
         ),
       );
     } else if (EVENT_HANDLER_ATTRIBUTES.has(attr.name)) {
-      handlers.push(buildJsDocument(text, attr.valueStart, attr.valueEnd, actions, `handler_${handlerCount++}`, 'typescript'));
+      handlers.push(
+        buildJsDocument(
+          text,
+          attr.valueStart,
+          attr.valueEnd,
+          actions,
+          `handler_${handlerCount++}`,
+          'typescript',
+          HANDLER_PREFIX,
+          HANDLER_SUFFIX,
+        ),
+      );
     }
   }
 

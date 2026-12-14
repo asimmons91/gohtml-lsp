@@ -53,6 +53,10 @@ function isAsciiLetter(c: string | undefined): boolean {
   return c !== undefined && /[A-Za-z]/.test(c);
 }
 
+function asciiLower(value: string): string {
+  return value.replace(/[A-Z]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 32));
+}
+
 /**
  * Small HTML tag/attribute/raw-text scanner. It runs on an action-masked HTML
  * string of the same length as the host document, so all offsets equal host
@@ -60,7 +64,7 @@ function isAsciiLetter(c: string | undefined): boolean {
  */
 export function scanHtml(masked: string): HtmlScanResult {
   const result: HtmlScanResult = { tags: [], rawBlocks: [], comments: [], attrs: [] };
-  const lower = masked.toLowerCase();
+  const lower = asciiLower(masked);
   let i = 0;
   while (i < masked.length) {
     if (masked.startsWith('<!--', i)) {
@@ -90,7 +94,7 @@ export function scanHtml(masked: string): HtmlScanResult {
     const nameStart = j;
     while (j < masked.length && isNameChar(masked[j])) j++;
     const rawName = masked.slice(nameStart, j);
-    const name = rawName.toLowerCase();
+    const name = asciiLower(rawName);
     const attrs: HtmlAttr[] = [];
     let selfClosing = false;
     let tagEnd = masked.length;
@@ -126,7 +130,7 @@ export function scanHtml(masked: string): HtmlScanResult {
         j++;
         continue;
       }
-      const attrName = masked.slice(attrNameStart, attrNameEnd).toLowerCase();
+      const attrName = asciiLower(masked.slice(attrNameStart, attrNameEnd));
       while (j < masked.length && isWs(masked[j])) j++;
       let valueStart: number | undefined;
       let valueEnd: number | undefined;

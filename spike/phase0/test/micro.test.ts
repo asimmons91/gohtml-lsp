@@ -71,7 +71,7 @@ test('CRLF micro-fixture preserves line endings and maps all regions', () => {
   assert.equal((analysis.finalHtmlMask.match(/\r\n/g) ?? []).length, (text.match(/\r\n/g) ?? []).length);
   assert.equal(analysis.styles.length, 1);
   assert.equal(analysis.scripts.length, 1);
-  assert.match(analysis.scripts[0].text, /const user = null;/);
+  assert.ok(analysis.scripts[0].text.includes('const user = /** @type {any} */ (null);'));
   assert.match(analysis.scripts[0].text, /const name = "x";/);
   // The masked HTML has no leftover action delimiters.
   assert.ok(!analysis.html.text.includes('{{'));
