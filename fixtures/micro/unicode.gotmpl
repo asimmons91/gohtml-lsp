@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>😀 日本語 {{.Title}}</title>
+  <style>
+    .emoji { color: {{.Color}}; } /* 日本語 */
+  </style>
+</head>
+<body>
+  <p>😀 日本語 {{.User.Name}} 🚀</p>
+  <p class="日本語 {{.Extra}}">x</p>
+  <script type="module">
+    const emoji = "😀 日本語 {{.User}}";
+    const name = "{{.User.Name}}";
+    console.log(emoji, name);
+  </script>
+</body>
+</html>

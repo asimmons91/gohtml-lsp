@@ -1,0 +1,165 @@
+{
+  "version": "0.2.0",
+  "types": {
+    "Position": {
+      "line": { "type": "int" },
+      "character": { "type": "int" }
+    },
+    "Range": {
+      "start": { "type": "Position" },
+      "end": { "type": "Position" }
+    },
+    "Action": {
+      "start": { "type": "Position" },
+      "end": { "type": "Position" },
+      "raw": { "type": "string" },
+      "kind": { "type": "string" },
+      "keyword": { "type": "string", "optional": true },
+      "terminated": { "type": "bool" }
+    },
+    "Diagnostic": {
+      "range": { "type": "Range" },
+      "severity": { "type": "int" },
+      "code": { "type": "string" },
+      "message": { "type": "string" },
+      "source": { "type": "string" }
+    },
+    "Location": {
+      "uri": { "type": "string" },
+      "range": { "type": "Range" }
+    },
+    "CompletionItem": {
+      "label": { "type": "string" },
+      "kind": { "type": "string" },
+      "detail": { "type": "string", "optional": true },
+      "location": { "type": "Location", "optional": true }
+    },
+    "CompletionResult": {
+      "status": { "type": "string" },
+      "reason": { "type": "string", "optional": true },
+      "dotType": { "type": "string", "optional": true },
+      "items": { "type": "[]CompletionItem" },
+      "replacement": { "type": "Range", "optional": true },
+      "indexing": { "type": "bool", "optional": true }
+    },
+    "ParseTemplateParams": {
+      "uri": { "type": "string" },
+      "text": { "type": "string" }
+    },
+    "ParseTemplateResult": {
+      "actions": { "type": "[]Action" },
+      "diagnostics": { "type": "[]Diagnostic" }
+    },
+    "CompleteActionParams": {
+      "uri": { "type": "string" },
+      "text": { "type": "string" },
+      "position": { "type": "Position" }
+    },
+    "HoverParams": {
+      "uri": { "type": "string" },
+      "text": { "type": "string" },
+      "position": { "type": "Position" }
+    },
+    "HoverResult": {
+      "status": { "type": "string" },
+      "reason": { "type": "string", "optional": true },
+      "contents": { "type": "string", "optional": true },
+      "range": { "type": "Range", "optional": true },
+      "indexing": { "type": "bool", "optional": true }
+    },
+    "DefinitionParams": {
+      "uri": { "type": "string" },
+      "text": { "type": "string" },
+      "position": { "type": "Position" }
+    },
+    "DefinitionResult": {
+      "status": { "type": "string" },
+      "reason": { "type": "string", "optional": true },
+      "locations": { "type": "[]Location" },
+      "indexing": { "type": "bool", "optional": true }
+    },
+    "DiagnosticsParams": {
+      "uri": { "type": "string" },
+      "text": { "type": "string" }
+    },
+    "DiagnosticsResult": {
+      "diagnostics": { "type": "[]Diagnostic" },
+      "indexing": { "type": "bool", "optional": true }
+    },
+    "FormatOptions": {
+      "tabWidth": { "type": "int" },
+      "useTabs": { "type": "bool" }
+    },
+    "FormatParams": {
+      "uri": { "type": "string" },
+      "text": { "type": "string" },
+      "options": { "type": "FormatOptions" }
+    },
+    "FormatResult": {
+      "text": { "type": "string" },
+      "changed": { "type": "bool" },
+      "reason": { "type": "string", "optional": true }
+    },
+    "TemplateSetOverride": {
+      "files": { "type": "[]string" },
+      "dataType": { "type": "string", "optional": true }
+    },
+    "ProjectSettings": {
+      "templateExtensions": { "type": "[]string" },
+      "templateRoots": { "type": "[]string" },
+      "exclude": { "type": "[]string" },
+      "templateSets": { "type": "[]TemplateSetOverride" },
+      "dataTypes": { "type": "map[string]string" },
+      "goBuildTags": { "type": "[]string" },
+      "undefinedDiagnosticSeverity": { "type": "string", "optional": true }
+    },
+    "ConfigureParams": {
+      "rootUri": { "type": "string" },
+      "settings": { "type": "ProjectSettings" }
+    },
+    "ConfigureResult": {
+      "ok": { "type": "bool" }
+    },
+    "ProjectStatusParams": {
+      "rootUri": { "type": "string" }
+    },
+    "ProjectStatusResult": {
+      "state": { "type": "string" },
+      "rootUri": { "type": "string" },
+      "candidatePackages": { "type": "int" },
+      "indexedPackages": { "type": "int" },
+      "error": { "type": "string", "optional": true }
+    },
+    "ProjectIndexedNotification": {
+      "rootUri": { "type": "string" },
+      "state": { "type": "string" },
+      "candidatePackages": { "type": "int" },
+      "indexedPackages": { "type": "int" },
+      "error": { "type": "string", "optional": true }
+    },
+    "InitializeParams": {
+      "protocolVersion": { "type": "string" },
+      "rootUri": { "type": "string", "optional": true }
+    },
+    "InitializeResult": {
+      "protocolVersion": { "type": "string" },
+      "helperVersion": { "type": "string" },
+      "capabilities": { "type": "map[string]bool" }
+    }
+  },
+  "methods": {
+    "initialize": { "params": "InitializeParams", "result": "InitializeResult" },
+    "configure": { "params": "ConfigureParams", "result": "ConfigureResult" },
+    "parseTemplate": { "params": "ParseTemplateParams", "result": "ParseTemplateResult" },
+    "completeAction": { "params": "CompleteActionParams", "result": "CompletionResult" },
+    "hover": { "params": "HoverParams", "result": "HoverResult" },
+    "definition": { "params": "DefinitionParams", "result": "DefinitionResult" },
+    "diagnostics": { "params": "DiagnosticsParams", "result": "DiagnosticsResult" },
+    "format": { "params": "FormatParams", "result": "FormatResult" },
+    "projectStatus": { "params": "ProjectStatusParams", "result": "ProjectStatusResult" },
+    "shutdown": { "params": null, "result": null }
+  },
+  "notifications": {
+    "project/indexed": { "params": "ProjectIndexedNotification" }
+  }
+}

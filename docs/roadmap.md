@@ -121,7 +121,7 @@ Phase 0 ──► Gate 0 ──► Phase 1 (v0.1) ──► Phase 2 (feature com
 
 **Detailed requirements:** [Phase 1 Requirements](phase-1-requirements.md).
 
-**Status:** Requirements drafted; Phase 1 development not started.
+**Status:** Implemented as the v0.1 local developer preview. Evidence, deviations, corpus numbers, and Phase 2 candidates are in the [Phase 1 report](phase-1-report.md).
 
 **Phase 1 decisions:** hybrid scoped loading with fast degrade; static graph + FuncMaps + direct dot types; synthesized TypeScript defaults without a `tsconfig`; conservative diagnostics; opt-in conservative formatter plus optional Prettier; `.gotmpl`/`.gohtml`/`.tmpl` default with `.html` opt-in; `.gohtml-lsp.json` config; local `npm pack` preview with basic Neovim plugin/health; one added medium static-call-site acceptance project. Custom delimiters remain Phase 2 scope.
 
@@ -245,7 +245,7 @@ For a solo side project these are areas of the codebase, not independent workstr
 
 ### Immediate next step
 
-Phase 1 requirements are drafted in [Phase 1 Requirements](phase-1-requirements.md). Start Phase 1 development from the conditional Gate 0 baseline: build the production workspace, then scoped project loading/caching and source-map edit validation before the v0.1 developer preview around the accepted project-aware TypeScript contract.
+Phase 1 is implemented as the v0.1 local developer preview; see [Phase 1 Report](phase-1-report.md) for evidence and deviations. The next milestone is Phase 2 (V1 feature complete): dynamic call-site discovery, branch-aware analysis and call-edge dot propagation, contextual escaping, and the remaining V1 feature matrix.
 
 ---
 
@@ -254,4 +254,5 @@ Phase 1 requirements are drafted in [Phase 1 Requirements](phase-1-requirements.
 - [Go HTML template LSP architecture report](../reports/Go%20HTML%20template%20LSP%20architecture.md) — model B+ architecture, feature matrix, prior art, risks, and sources.
 - [Phase 0 Requirements](phase-0-requirements.md) — detailed requirements, fixture/corpus scope, evidence, and Gate 0 acceptance criteria.
 - [Phase 1 Requirements](phase-1-requirements.md) — v0.1 developer-preview scope, decisions, functional requirements, performance targets, and exit gate.
+- [Phase 1 Report](phase-1-report.md) — v0.1 implementation evidence, corpus measurements, deviations, and known limitations.
 - Research notes: `research_notes/Go HTML template LSP architecture/` (`prior-art.md`, `go-semantics.md`, `neovim-lsp.md`, `architecture-options.md`).

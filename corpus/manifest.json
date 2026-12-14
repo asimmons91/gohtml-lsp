@@ -1,0 +1,67 @@
+{
+  "version": 2,
+  "description": "Phase 1 corpus. Checkouts live outside version control under .corpus/<dir>. gophish is the Phase 1 medium acceptance target.",
+  "projects": [
+    {
+      "id": "gophish",
+      "acceptance": true,
+      "repository": "https://github.com/gophish/gophish.git",
+      "commit": "95618469799295e2c0fec980805a2dfbb818816b",
+      "license": "MIT",
+      "dir": "gophish",
+      "templateRoots": ["templates"],
+      "templateExtensions": [".html"],
+      "discoveryPatterns": [
+        "local variable template.New(...); templates.ParseFiles(\"templates/login.html\", \"templates/flashes.html\"); template.Must(templates, err).ExecuteTemplate(w, \"base\", params)",
+        "dynamic getTemplate(w, name) chain over base.html/nav.html/... (expected partial)"
+      ],
+      "dataShapes": ["anonymous struct data with User models.User, Title, Flashes, Token"],
+      "notes": "Phase 1 medium acceptance project. Static multi-file login/flashes set with define/template usage; dynamic page templates remain partial and must not produce false diagnostics."
+    },
+    {
+      "id": "golang-example-template",
+      "repository": "https://github.com/golang/example.git",
+      "commit": "7f05d217867b2af52b0a28c6d1c91df97e1b5b39",
+      "license": "BSD-3-Clause",
+      "dir": "golang-example",
+      "templateRoots": ["template"],
+      "templateExtensions": [".tmpl"],
+      "discoveryPatterns": [
+        "package-level template.Must(template.ParseFiles(\"index.tmpl\")) + Execute with *Index",
+        "template.Must(template.Must(indexTemplate.Clone()).ParseFiles(\"image.tmpl\")) + Execute with *Image"
+      ],
+      "dataShapes": ["concrete struct *Index", "concrete struct *Image"],
+      "notes": "Small official Go example. Uses block/define inheritance across index.tmpl and image.tmpl; both files use a static ParseFiles call site."
+    },
+    {
+      "id": "kirsle-go-website-template",
+      "repository": "https://github.com/kirsle/go-website-template.git",
+      "commit": "199727fd20e818d5df70c8862c2160ea6903b8ec",
+      "license": "MIT",
+      "dir": "website-template",
+      "templateRoots": ["web/templates"],
+      "templateExtensions": [".html"],
+      "discoveryPatterns": [
+        "template.New(...).ParseFiles(files...) with runtime filenames",
+        "map[string]interface{} data passed through a wrapper Template.Execute"
+      ],
+      "dataShapes": ["map[string]interface{}"],
+      "notes": "Small full web application with base.html layouts, account/admin/email templates, define/template/range/if usage. Template paths are dynamic, so call-site discovery is expected to be incomplete here."
+    },
+    {
+      "id": "oauth2-proxy-pagewriter",
+      "repository": "https://github.com/oauth2-proxy/oauth2-proxy.git",
+      "commit": "b5f2ba9ef4e590d28caa256255647e1d438b49aa",
+      "license": "MIT",
+      "dir": "oauth2-proxy",
+      "templateRoots": ["pkg/app/pagewriter"],
+      "templateExtensions": [".html"],
+      "discoveryPatterns": [
+        "html/template templates embedded as strings via //go:embed and parsed with Parse(defaultTemplate)",
+        "custom template files loaded with ParseFiles(filePath)"
+      ],
+      "dataShapes": ["structured pagewriter option structs (ErrorPageOpts, sign-in page data)"],
+      "notes": "Real service with embedded default HTML templates (sign_in.html, error.html), CSS, and structured template data. Parsed from embedded strings/runtime paths rather than static ParseFiles calls."
+    }
+  ]
+}
