@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{.Title}}</title>
+  <style>
+    .card {
+      color: {{.Color}};
+
+    }
+  </style>
+</head>
+<body>
+  <div class="card {{if .Active}}active{{else}}inactive{{end}} {{.Extra}}">
+    <h1>{{.User.Name}}</h1>
+    <p>😀 日本語 · Email: {{.User.Email}} · Role: {{.User.}}</p>
+    <a href="{{.URL}}">Profile</a>
+    <ul>
+      {{range .Items}}
+      <li class="{{if .Done}}done{{end}}">{{.Title}}</li>
+      {{end}}
+    </ul>
+    <p style="color: {{.Color}}">Styled</p>
+    <button onclick="console.log({{.User}})">Log</button>
+    <script type="module">
+      import * as web from "@web/roles";
+      import { formatUser } from "./web/user";
+
+      const user = {{.User}};
+      const label = formatUser(user);
+      const role = web.;
+      console.;
+    </script>
+  </div>
+</body>
+</html>

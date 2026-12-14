@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{.Title}}</title>
+  <style>
+    .card { color: {{.Color}}; display: block; }
+  </style>
+</head>
+<body>
+  <div class="card {{if .Active}}active{{else}}inactive{{end}}">
+    <h1>{{.User.Name}}</h1>
+    <p style="color: {{.Color}}">{{.User.Email}}</p>
+    <ul>{{range .Items}}<li class="{{if .Done}}done{{end}}">{{.Title}}</li>{{end}}</ul>
+    <button onclick="console.log({{.User}})">Log</button>
+    <script type="module">
+      import * as web from "@web/roles";
+      import { formatUser } from "./web/user";
+      const user = {{.User}};
+      const label = formatUser(user);
+      const role = web.formatRole("admin");
+      console.log(label, role);
+    </script>
+  </div>
+</body>
+</html>

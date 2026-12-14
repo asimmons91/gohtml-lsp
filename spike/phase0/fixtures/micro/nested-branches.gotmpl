@@ -1,0 +1,9 @@
+{{if .Active}}
+  <section>
+    {{range .Items}}
+      {{if .Done}}<p class="done">{{.Title}}</p>{{else}}<p>{{.Title}}</p>{{end}}
+    {{end}}
+  </section>
+{{else}}
+  <p>inactive</p>
+{{end}}

@@ -36,7 +36,7 @@ This document defines what Phase 0 must build, test, measure, and record. It is 
 
 ### 3.1 In scope
 
-- A minimal Volar-based editor server for one template file type.
+- A minimal Volar-based editor server for both `.gotmpl` and `.gohtml` template files.
 - Root virtual code, masked HTML, extracted CSS, and project-aware TypeScript virtual documents.
 - A minimal Go helper with action spans, one call-site discovery pattern, and real dot-type lookup.
 - Bidirectional source maps and region routing for the prototype fixture.

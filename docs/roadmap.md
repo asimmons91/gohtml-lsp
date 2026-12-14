@@ -94,6 +94,8 @@ Phase 0 ──► Gate 0 ──► Phase 1 (v0.1) ──► Phase 2 (feature com
 
 **Detailed requirements:** [Phase 0 Requirements](phase-0-requirements.md).
 
+**Status:** Spike implemented; Gate 0 review pending. Evidence and open items are in the [Phase 0 report](phase-0-report.md) and [ADR-002](adr/0002-inline-js-contract.md).
+
 **Deliverables**
 
 - A throwaway Volar language plugin for a template file type: root virtual code plus masked HTML and extracted CSS/JS/TS embedded codes.
