@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { LspTestClient } from './helpers/lspClient';
@@ -224,6 +225,7 @@ test('Phase 1 LSP integration: completions, navigation, diagnostics, and fast de
       assert.ok(parseDiag);
       assert.equal(parseDiag.range.start.line, 0);
       assert.equal(parseDiag.range.start.character, 4);
+      assert.equal(diags.filter((d) => d.code === 'template/parse').length, 1, 'parse diagnostic must not be duplicated');
     });
 
     await t.test('formatting is disabled by default', async () => {
@@ -233,6 +235,57 @@ test('Phase 1 LSP integration: completions, navigation, diagnostics, and fast de
       });
       assert.ok(result === null || (Array.isArray(result) && result.length === 0));
     });
+  } catch (error) {
+    console.error('server stderr:\n' + client.stderr.slice(-5000));
+    throw error;
+  } finally {
+    await client.dispose();
+  }
+});
+
+test('LSP conformance rejects malformed requests and stays responsive', async () => {
+  const client = new LspTestClient({ serverEntry: SERVER_ENTRY, cwd: REPO_ROOT, env: { GOHTML_HELPER_BIN: HELPER_BIN } });
+  const pageFile = path.join(FIXTURE_DIR, 'page.gotmpl');
+  const pageUri = pathToFileURL(pageFile).href;
+  const pageText = fs.readFileSync(pageFile, 'utf8');
+  try {
+    await client.start(FIXTURE_DIR);
+    await assert.rejects(() => client.request('workspace/unknownMethod', {}), /failed|error/i);
+    await assert.rejects(
+      () => client.request('textDocument/completion', { textDocument: { uri: pageUri } }),
+      /failed|error/i,
+    );
+    await assert.rejects(
+      () => client.request('textDocument/hover', { textDocument: { uri: pageUri } }),
+      /failed|error/i,
+    );
+    await assert.rejects(
+      () => client.request('textDocument/definition', { textDocument: { uri: pageUri } }),
+      /failed|error/i,
+    );
+    await assert.rejects(
+      () => client.request('textDocument/signatureHelp', { textDocument: { uri: pageUri } }),
+      /failed|error/i,
+    );
+    await assert.rejects(
+      () => client.request('textDocument/documentHighlight', { textDocument: { uri: pageUri } }),
+      /failed|error/i,
+    );
+    await assert.rejects(
+      () => client.request('textDocument/selectionRange', { textDocument: { uri: pageUri } }),
+      /failed|error/i,
+    );
+    await assert.rejects(
+      () => client.request('textDocument/formatting', { textDocument: { uri: pageUri } }),
+      /failed|error/i,
+    );
+    client.didOpen(pageUri, 'gotmpl', pageText);
+    const items = await waitFor(
+      () => client.completion(pageUri, posAtEndOfNeedle(pageText, '.User.}}', '.User.'.length), 5000),
+      (value) => labels(value).includes('Email'),
+      15_000,
+    );
+    assert.ok(labels(items).includes('Email'));
   } catch (error) {
     console.error('server stderr:\n' + client.stderr.slice(-5000));
     throw error;
@@ -496,6 +549,136 @@ func main() {
       (value) => labels(value).includes('NewTitle'),
       15_000,
     );
+  } catch (error) {
+    console.error('server stderr:\n' + client.stderr.slice(-5000));
+    throw error;
+  } finally {
+    await client.dispose();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('template edits refresh without helper reindex and Go edits reindex', async () => {
+  const mainGo = `package main
+
+import (
+	"html/template"
+	"os"
+)
+
+type PageData struct{ Title string }
+
+func main() {
+	tmpl := template.Must(template.ParseFiles("page.gotmpl"))
+	_ = tmpl.Execute(os.Stdout, PageData{})
+}
+`;
+  const root = tempProject({
+    'main.go': mainGo,
+    'page.gotmpl': '<p>{{.Title}}</p>\n',
+  });
+  const logPath = path.join(root, 'helper.log');
+  const stubPath = path.join(root, 'stub-helper.mjs');
+  fs.writeFileSync(
+    stubPath,
+    `#!/usr/bin/env node
+import fs from 'node:fs';
+import readline from 'node:readline';
+
+const logPath = ${JSON.stringify(logPath)};
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const req = JSON.parse(line);
+  let result = null;
+  if (req.method === 'initialize') {
+    result = { protocolVersion: '0.2.0', helperVersion: 'stub', capabilities: {} };
+  } else if (req.method === 'configure') {
+    fs.appendFileSync(logPath, 'configure\\n');
+    result = { ok: true };
+  } else if (req.method === 'parseTemplate') {
+    result = { actions: [], diagnostics: [] };
+  } else if (req.method === 'diagnostics') {
+    result = { diagnostics: [] };
+  } else if (req.method === 'completeAction') {
+    result = { status: 'indexing', items: [], indexing: true };
+  } else if (req.method === 'hover') {
+    result = { status: 'none' };
+  } else if (req.method === 'definition') {
+    result = { status: 'none', locations: [] };
+  } else if (req.method === 'format') {
+    result = { text: '', changed: false };
+  } else if (req.method === 'shutdown') {
+    result = null;
+  }
+  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result }) + '\\n');
+});
+`,
+    { mode: 0o755 },
+  );
+  fs.chmodSync(stubPath, 0o755);
+  const client = new LspTestClient({
+    serverEntry: SERVER_ENTRY,
+    cwd: REPO_ROOT,
+    env: { GOHTML_HELPER_BIN: stubPath },
+  });
+  try {
+    await client.start(root);
+    const file = path.join(root, 'page.gotmpl');
+    const uri = pathToFileURL(file).href;
+    const text = fs.readFileSync(file, 'utf8');
+    client.didOpen(uri, 'gotmpl', text);
+    const configureCount = () =>
+      Promise.resolve(fs.existsSync(logPath) ? (fs.readFileSync(logPath, 'utf8').match(/^configure$/gm) ?? []).length : 0);
+    await waitFor(configureCount, (count) => count >= 1, 10_000);
+
+    // In-memory document edits must not reconfigure/reload the Go helper.
+    for (let version = 2; version <= 4; version++) {
+      client.didChangeFull(uri, `<p>{{.Title}} ${version}</p>\n`, version);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    assert.equal(await configureCount(), 1);
+
+    // Template-only disk edits refresh without reloading Go packages.
+    fs.writeFileSync(file, '<p>{{.Title}} changed</p>\n');
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    assert.equal(await configureCount(), 1);
+
+    // Go file edits still trigger helper reconfiguration/reindexing.
+    fs.writeFileSync(path.join(root, 'main.go'), mainGo.replace('Title string', 'Renamed string'));
+    await waitFor(configureCount, (count) => count >= 2, 10_000);
+  } catch (error) {
+    console.error('server stderr:\n' + client.stderr.slice(-5000));
+    throw error;
+  } finally {
+    await client.dispose();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('single-file template outside a Go module uses file-directory fallback', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gohtml-phase1-single-'));
+  const file = path.join(root, 'page.gotmpl');
+  const text = '<div>\n<style>.a { color: red;\n\n}</style>\n<p>{{.Title}}</p>\n</div>\n';
+  fs.writeFileSync(file, text);
+  const uri = pathToFileURL(file).href;
+  const client = new LspTestClient({
+    serverEntry: SERVER_ENTRY,
+    cwd: REPO_ROOT,
+    env: { GOHTML_HELPER_BIN: HELPER_BIN },
+  });
+  try {
+    await client.start(root);
+    client.didOpen(uri, 'gotmpl', text);
+    const actionItems = await client.completion(uri, posAtEndOfNeedle(text, '{{.Title}}', '{{.Title'.length), 5000);
+    assert.deepEqual(labels(actionItems), []);
+    const cssItems = await waitFor(
+      () => client.completion(uri, { line: 2, character: 0 }, 5000),
+      (value) => labels(value).includes('color'),
+      15_000,
+    );
+    assert.ok(labels(cssItems).includes('display'));
   } catch (error) {
     console.error('server stderr:\n' + client.stderr.slice(-5000));
     throw error;

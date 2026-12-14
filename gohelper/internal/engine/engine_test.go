@@ -546,6 +546,51 @@ func TestFormatSingleLineRawElementsPreserveDepth(t *testing.T) {
 	}
 }
 
+func TestFormatTemplateProperty(t *testing.T) {
+	fragments := []string{
+		`<div>`, `</div>`, `<p class="{{if .A}}x{{end}}">`, `{{if .A}}`, `{{else}}`, `{{end}}`,
+		`{{.Title}}`, `{{/* note */}}`, `<script>const x = 1;</script>`, `<pre>  raw  </pre>`,
+		`<span>ok</span>`, `plain text`,
+	}
+	var seed uint32 = 0x12345678
+	rand := func() float64 {
+		seed = seed*1664525 + 1013904223
+		return float64(seed) / 4294967296
+	}
+	pick := func() string {
+		return fragments[int(rand()*float64(len(fragments)))]
+	}
+	for iter := 0; iter < 80; iter++ {
+		eol := "\n"
+		if iter%2 == 1 {
+			eol = "\r\n"
+		}
+		count := 3 + int(rand()*8)
+		parts := make([]string, 0, count)
+		for i := 0; i < count; i++ {
+			parts = append(parts, pick())
+		}
+		input := strings.Join(parts, eol)
+		res := FormatTemplate(input, protocol.FormatOptions{TabWidth: 2})
+		if res.Reason == "parse-error" {
+			if res.Changed || res.Text != input {
+				t.Fatalf("parse-error format changed input: %q -> %+v", input, res)
+			}
+			continue
+		}
+		if !actionsPreservedForTest(input, res.Text) {
+			t.Fatalf("formatter changed actions:\nbefore=%q\nafter=%q", input, res.Text)
+		}
+		again := FormatTemplate(res.Text, protocol.FormatOptions{TabWidth: 2})
+		if again.Changed || again.Text != res.Text {
+			t.Fatalf("formatter is not idempotent:\ninput=%q\nonce=%q\ntwice=%q", input, res.Text, again.Text)
+		}
+		if strings.Contains(input, "\r\n") && strings.Contains(strings.ReplaceAll(res.Text, "\r\n", ""), "\n") {
+			t.Fatalf("formatter lost CRLF line endings: %q", res.Text)
+		}
+	}
+}
+
 func actionsPreservedForTest(before, after string) bool {
 	a := scan.Parse(before).Actions
 	b := scan.Parse(after).Actions
