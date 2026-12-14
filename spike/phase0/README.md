@@ -53,7 +53,7 @@ Manual server launch for a local client:
 node --import tsx src/server/main.ts --stdio
 ```
 
-The server expects the client to open `.gotmpl`/`.gohtml` with language id `gotmpl`. A minimal Neovim setup needs `get_language_id` to return `gotmpl` and must not attach gopls to template buffers. `GOHTML_HELPER_BIN` overrides the helper binary path. Helper requests default to a 60,000 ms timeout (above the documented ~29 s corpus first-completion load) and can be overridden with `GOHTML_HELPER_TIMEOUT_MS`; a timed-out helper process is killed so the next request restarts cleanly.
+The server expects the client to open `.gotmpl`/`.gohtml` with language id `gotmpl`. A minimal Neovim setup needs `get_language_id` to return `gotmpl` and must not attach gopls to template buffers. `GOHTML_HELPER_BIN` overrides the helper binary path. Helper requests default to a 60,000 ms timeout (above the documented ~29 s corpus first-completion load) and can be overridden with `GOHTML_HELPER_TIMEOUT_MS`; a timed-out or failed-initialization helper process is killed so the next request restarts cleanly.
 
 ## Layout
 

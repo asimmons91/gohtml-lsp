@@ -57,12 +57,12 @@ Result on 2026-12-14:
 
 - TypeScript typecheck: pass.
 - Go tests: pass (`scan`, `position`, `project`, helper protocol).
-- TypeScript unit + LSP integration: **30 passing tests**, including 10 LSP vertical-slice subtests.
+- TypeScript unit + LSP integration: **31 passing tests**, including 10 LSP vertical-slice subtests.
 - Headless Neovim: **NEOVIM_TEST_OK**.
 
 The Neovim test starts the server with `node --import tsx ... --stdio`, opens `.gotmpl` and `.gohtml` files, asserts one `gohtml_lsp` client per buffer, asserts no `gopls` attachment, verifies UTF-16 positions on an emoji/CJK line, applies an action completion edit, and verifies TypeScript completion still works after the resulting incremental didChange.
 
-Regression coverage also asserts that formatting requests return no edits without crashing the server; non-event `on*`-prefixed attributes (`only`, `once`, `one`) do not become TypeScript handler documents; non-BMP action text and Unicode lowercase expansions preserve mask length and embedded ranges; inline handlers allow `return`; JS actions use an `any`-typed placeholder; cursor positions before action content degrade safely; and a timed-out helper client kills the stuck helper and restarts it for the next request.
+Regression coverage also asserts that formatting requests return no edits without crashing the server; non-event `on*`-prefixed attributes (`only`, `once`, `one`) do not become TypeScript handler documents; non-BMP action text and Unicode lowercase expansions preserve mask length and embedded ranges; inline handlers allow `return`; JS actions use an `any`-typed placeholder; cursor positions before action content degrade safely; a timed-out helper client kills the stuck helper and restarts it for the next request; and failed helper initialization terminates the spawned process instead of leaking it.
 
 ### 4.2 Completion evidence
 

@@ -75,6 +75,59 @@ test('default helper timeout covers documented corpus first-completion loads', (
   assert.ok(DEFAULT_HELPER_REQUEST_TIMEOUT_MS >= 60_000);
 });
 
+test('helper client terminates processes after failed initialization', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gohtml-helper-init-'));
+  const stubPath = path.join(dir, 'helper.mjs');
+  const logPath = path.join(dir, 'lifecycle.log');
+  const stub = `#!/usr/bin/env node
+import fs from 'node:fs';
+import readline from 'node:readline';
+
+const logPath = ${JSON.stringify(logPath)};
+fs.appendFileSync(logPath, \`start \${process.pid}\\n\`);
+process.on('SIGTERM', () => {
+  fs.appendFileSync(logPath, \`exit \${process.pid}\\n\`);
+  process.exit(0);
+});
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const req = JSON.parse(line);
+  const respond = (result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result }) + '\\n');
+  if (req.method === 'initialize') {
+    respond({ protocolVersion: '9.9.9', helperVersion: 'stub', capabilities: {} });
+  } else if (req.method === 'shutdown') {
+    respond(null);
+  }
+});
+`;
+  fs.writeFileSync(stubPath, stub, { mode: 0o755 });
+  fs.chmodSync(stubPath, 0o755);
+  const helper = new HelperClient({
+    binPath: stubPath,
+    cwd: dir,
+    requestTimeoutMs: 2000,
+    log: () => {},
+  });
+  try {
+    for (let i = 0; i < 2; i++) {
+      await assert.rejects(() => helper.initialize(), /helper protocol mismatch/);
+    }
+    let lines: string[] = [];
+    const deadline = Date.now() + 2000;
+    while (Date.now() < deadline) {
+      lines = fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8').trim().split('\n') : [];
+      if (lines.filter((line) => line.startsWith('exit ')).length === 2) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(lines.filter((line) => line.startsWith('start ')).length, 2);
+    assert.equal(lines.filter((line) => line.startsWith('exit ')).length, 2);
+  } finally {
+    await helper.dispose();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('helper client restarts the helper after a request times out', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gohtml-helper-stub-'));
   const stubPath = path.join(dir, 'helper.mjs');

@@ -81,20 +81,35 @@ export class HelperClient {
 
   private async spawnAndInitialize(): Promise<InitializeResult> {
     if (this.disposed) throw new Error('helper client disposed');
-    this.spawnChild();
-    const result = await this.rawRequest<InitializeResult>('initialize', {
-      protocolVersion: HELPER_PROTOCOL_VERSION,
-      rootUri: this.options.cwd,
-    });
-    if (result.protocolVersion !== HELPER_PROTOCOL_VERSION) {
-      throw new Error(
-        `helper protocol mismatch: expected ${HELPER_PROTOCOL_VERSION}, got ${result.protocolVersion}`,
-      );
+    const child = this.spawnChild();
+    try {
+      const result = await this.rawRequest<InitializeResult>('initialize', {
+        protocolVersion: HELPER_PROTOCOL_VERSION,
+        rootUri: this.options.cwd,
+      });
+      if (result.protocolVersion !== HELPER_PROTOCOL_VERSION) {
+        throw new Error(
+          `helper protocol mismatch: expected ${HELPER_PROTOCOL_VERSION}, got ${result.protocolVersion}`,
+        );
+      }
+      return result;
+    } catch (error) {
+      // A helper that failed initialization must not stay alive and be lost
+      // when the next request spawns a replacement process.
+      if (this.child === child) {
+        this.restartHelper(`helper initialization failed: ${String(error)}`);
+      } else {
+        try {
+          child.kill();
+        } catch {
+          // ignore
+        }
+      }
+      throw error;
     }
-    return result;
   }
 
-  private spawnChild(): void {
+  private spawnChild(): ChildProcessWithoutNullStreams {
     this.log(`starting helper ${this.options.binPath}`);
     const child = spawn(this.options.binPath, [], {
       cwd: this.options.cwd,
@@ -114,6 +129,7 @@ export class HelperClient {
     child.on('exit', (code, signal) => {
       if (!this.disposed) this.handleExit(child, `helper exited code=${code} signal=${signal}`);
     });
+    return child;
   }
 
   private handleLine(line: string): void {
