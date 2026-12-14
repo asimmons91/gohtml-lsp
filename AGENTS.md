@@ -6,7 +6,8 @@ gohtml-lsp is a planned editor-agnostic LSP for Go `html/template`, covering tem
 
 - `docs/roadmap.md` — current scope, decisions, phases, and gates.
 - `docs/phase-0-requirements.md` — Phase 0 requirements and Gate 0 criteria.
-- `docs/phase-0-report.md` — current Gate 0 evidence, corpus results, and open items.
+- `docs/phase-0-report.md` — Gate 0 evidence, corpus results, and conditional-pass follow-ups.
+- `docs/phase-1-requirements.md` — Phase 1 v0.1 developer-preview requirements and exit gate.
 - `docs/adr/` — ADR-001 (runtime contract) and accepted ADR-002 (project-aware inline JS/TS contract).
 - `spike/phase0/README.md` — spike layout, commands, and limitations.
 - `reports/Go HTML template LSP architecture.md` — model B+ rationale.
@@ -19,6 +20,7 @@ gohtml-lsp is a planned editor-agnostic LSP for Go `html/template`, covering tem
 - Build the native helper with `npm run build:helper`; output is `gohelper/bin/gohtml-go-helper` and is gitignored.
 - Corpus checkouts live under `spike/phase0/.corpus/` and are gitignored. Fetch/measure with `npm run corpus:fetch` and `npm run corpus:scan`; never modify corpus checkouts. Results are written to `spike/phase0/corpus/results.json`.
 - The spike server runs over stdio: `node --import tsx src/server/main.ts --stdio` from `spike/phase0/`.
+- Phase 1 requirements are drafted, but the production workspace/packages described in `docs/phase-1-requirements.md` do not exist yet; only the spike commands above are real.
 
 ## Locked architecture (do not relitigate without an explicit user decision)
 

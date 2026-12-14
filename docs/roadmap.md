@@ -119,28 +119,35 @@ Phase 0 ──► Gate 0 ──► Phase 1 (v0.1) ──► Phase 2 (feature com
 
 **Objective:** make a real Go template project usable end to end through one Neovim client.
 
+**Detailed requirements:** [Phase 1 Requirements](phase-1-requirements.md).
+
+**Status:** Requirements drafted; Phase 1 development not started.
+
+**Phase 1 decisions:** hybrid scoped loading with fast degrade; static graph + FuncMaps + direct dot types; synthesized TypeScript defaults without a `tsconfig`; conservative diagnostics; opt-in conservative formatter plus optional Prettier; `.gotmpl`/`.gohtml`/`.tmpl` default with `.html` opt-in; `.gohtml-lsp.json` config; local `npm pack` preview with basic Neovim plugin/health; one added medium static-call-site acceptance project. Custom delimiters remain Phase 2 scope.
+
 **Gate 0 entry risks to close in Phase 1**
 
 - Scoped package loading/caching and bounded partial-index behavior; the ~29 s first-completion corpus case must not remain the default UX.
 - Source-map unsafe-edit validation and fuzzing.
-- Project-model and formatting defaults are still provisional.
+- TypeScript boundary evidence for no-`tsconfig`, unresolved imports, and cross-script references.
 
 **Deliverables**
 
 - Scoped project loading/caching with bounded first-request latency and graceful partial results for large modules.
 - Source-map edit validation and fuzz/property coverage for placeholders and action boundaries.
-- Template action parsing and diagnostics; template graph and call-site discovery V1; hover and definition for templates, variables, and functions.
+- Template action parsing and diagnostics; static template graph and call-site discovery V1; hover and definition for templates, variables, and functions.
 - Masked HTML plus HTML/CSS/TypeScript embedded virtual documents using the Phase 0 seams and accepted project-aware TypeScript contract.
 - Initial dot-type inference, FuncMap resolution, and conservative undefined-template/function diagnostics where the set is known complete.
 - Conservative built-in formatter, opt-in; optional Prettier for CSS/JS if enabled.
-- npm package for the editor server, platform helper binaries, `go install` fallback, basic Neovim plugin/config, and `:checkhealth`.
-- Headless Neovim integration tests, LSP conformance tests, and a first real-project fixture corpus.
+- Local npm preview package with compiled server JS, primary-OS helper binary, `go install` fallback, basic Neovim plugin/config, and `:checkhealth`.
+- Headless Neovim integration tests, LSP conformance tests, TypeScript boundary evidence, and a medium real-project acceptance corpus.
 
 **Exit gate**
 
-- A representative Go template project is editable with HTML/CSS/TS completion, template navigation, diagnostics, and formatting.
+- A representative Go template project is editable with HTML/CSS/TS completion, template navigation, conservative diagnostics, and opt-in formatting.
 - One client attaches to template buffers; gopls stays on `.go` files and does not duplicate template diagnostics.
 - Install works on the primary development platform; unsupported/degraded paths show clear messages.
+- Fast-degrade/load targets pass and the Phase 0 blocking latency baseline does not recur; source-map edit validation/fuzzing and TypeScript boundary measurements are complete.
 
 ### Phase 2 — V1 feature complete
 
@@ -233,12 +240,12 @@ For a solo side project these are areas of the codebase, not independent workstr
 | Scoped package loading, caching, and bounded partial results | Must be addressed before Phase 1 is considered usable; the ~29 s first-completion corpus case is the reference failure. |
 | Source-map unsafe-edit validation and fuzzing | Must be added in Phase 1 alongside the first formatting/code-action paths. |
 | TypeScript boundary evidence | Measure no-tsconfig, unresolved-import, and cross-script reference cases in Phase 1. |
-| Project-model scope and formatting defaults | Provisional defaults remain; confirm during Phase 1. |
+| Project-model scope and formatting defaults | Resolved in the Phase 1 requirements: `.html` opt-in, JSON config, opt-in formatter, conservative diagnostics; custom delimiters move to Phase 2. |
 | Optional licensing/security review of forked escape code and web data | Can follow later; no Phase 0 dependency. |
 
 ### Immediate next step
 
-Start Phase 1 from the conditional Gate 0 baseline. Begin with scoped project loading/caching and source-map edit validation, then build the v0.1 developer preview around the accepted project-aware TypeScript contract.
+Phase 1 requirements are drafted in [Phase 1 Requirements](phase-1-requirements.md). Start Phase 1 development from the conditional Gate 0 baseline: build the production workspace, then scoped project loading/caching and source-map edit validation before the v0.1 developer preview around the accepted project-aware TypeScript contract.
 
 ---
 
@@ -246,4 +253,5 @@ Start Phase 1 from the conditional Gate 0 baseline. Begin with scoped project lo
 
 - [Go HTML template LSP architecture report](../reports/Go%20HTML%20template%20LSP%20architecture.md) — model B+ architecture, feature matrix, prior art, risks, and sources.
 - [Phase 0 Requirements](phase-0-requirements.md) — detailed requirements, fixture/corpus scope, evidence, and Gate 0 acceptance criteria.
+- [Phase 1 Requirements](phase-1-requirements.md) — v0.1 developer-preview scope, decisions, functional requirements, performance targets, and exit gate.
 - Research notes: `research_notes/Go HTML template LSP architecture/` (`prior-art.md`, `go-semantics.md`, `neovim-lsp.md`, `architecture-options.md`).
