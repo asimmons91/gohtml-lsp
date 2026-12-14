@@ -364,9 +364,39 @@ local function main()
   assert_true(find_item(healthy, 'error', '') == nil, 'health: unexpected error on healthy project: ' .. vim.inspect(healthy))
   summary.health = healthy
 
+  local valid = health.run({ root_dir = html_project_dir, helper_path = helper_bin })
+  assert_true(find_item(valid, 'ok', 'Project config valid') ~= nil, 'health: valid project config not reported as OK: ' .. vim.inspect(valid))
+
   local missing = health.run({ helper_path = '/nonexistent/gohtml-go-helper', root_dir = html_project_dir })
   assert_true(find_item(missing, 'error', 'Go helper') ~= nil, 'health: missing helper not reported as ERROR')
   assert_true(find_item(missing, 'warn', 'No tsconfig.json') ~= nil, 'health: missing tsconfig not reported as WARN')
+
+  local old_path = vim.env.PATH
+  vim.env.PATH = '/nonexistent-gohtml-path'
+  local no_node = health.run({ root_dir = html_project_dir, helper_path = helper_bin })
+  vim.env.PATH = old_path
+  assert_true(find_item(no_node, 'warn', 'node was not found') ~= nil, 'health: missing node not reported as WARN: ' .. vim.inspect(no_node))
+
+  local old_cwd = vim.fn.getcwd()
+  local no_ts_dir = vim.fn.tempname()
+  vim.fn.mkdir(no_ts_dir, 'p')
+  local fake_server = no_ts_dir .. '/server.js'
+  vim.fn.writefile({ '// fake server' }, fake_server)
+  vim.fn.chdir(no_ts_dir)
+  local no_ts = health.run({
+    root_dir = html_project_dir,
+    helper_path = helper_bin,
+    cmd = { node, fake_server, '--stdio' },
+  })
+  vim.fn.chdir(old_cwd)
+  vim.fn.delete(no_ts_dir, 'rf')
+  assert_true(find_item(no_ts, 'warn', 'TypeScript SDK not found') ~= nil, 'health: missing TypeScript SDK not reported as WARN: ' .. vim.inspect(no_ts))
+
+  local old_gopls = vim.lsp.config.gopls
+  vim.lsp.config.gopls = { filetypes = { 'go', 'gotmpl' } }
+  local conflict = health.run({ root_dir = html_project_dir, helper_path = helper_bin })
+  if old_gopls ~= nil then vim.lsp.config.gopls = old_gopls end
+  assert_true(find_item(conflict, 'warn', 'gopls may attach') ~= nil, 'health: gopls conflict not reported as WARN: ' .. vim.inspect(conflict))
 
   local bad_root = vim.fn.tempname()
   vim.fn.mkdir(bad_root, 'p')

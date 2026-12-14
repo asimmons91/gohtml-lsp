@@ -19,6 +19,7 @@ gohtml-lsp is an editor-agnostic LSP for Go `html/template`, covering template a
 - Production workspace: `packages/protocol`, `packages/language-server`, `packages/nvim`, and root `gohelper/`. `spike/phase0/` is historical reference only; production code must not import it.
 - Root commands: `npm run build` (protocol + helper + bundled server JS), `npm run typecheck`, `npm run test:go`, `npm test` (TS unit/LSP/acceptance), `npm run test:neovim`, `npm run test:all`, `npm run test:pack` (build local tarball, install it in a temp dir, verify packaged helper + semantic completion).
 - `npm run pack:preview` builds `dist/gohtml-language-server-0.1.0.tgz` with compiled JS and the host's helper binary. The installed CLI is `gohtml-lsp --stdio [--config path]`.
+- GitHub Actions CI (`.github/workflows/ci.yml`) runs `npm run test:all` and `npm run test:pack` on pull requests and pushes to `main`.
 - Corpus checkouts live under `.corpus/` and are gitignored. `npm run corpus:fetch` then `npm run corpus:scan`; results go to `corpus/results.json`. Never modify corpus checkouts. `gophish` is the Phase 1 acceptance target.
 - Neovim plugin lives in `packages/nvim`; setup via `require('gohtml').setup({...})`; health check is `:checkhealth gohtml_lsp`.
 

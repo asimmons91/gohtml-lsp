@@ -54,11 +54,12 @@ npm run test:pack
 Results on 2026-12-14:
 
 - TypeScript typecheck: pass.
-- Go tests: pass (`gohelper/internal/engine`, `position`, `scan`).
+- Go tests: pass (`gohelper/internal/engine`, `position`, `scan`, helper protocol/malformed-input/fuzz).
 - Protocol generator check: pass (`check:protocol`).
-- TypeScript/LSP/acceptance tests: **43 passing tests**.
+- TypeScript/LSP/acceptance tests: **47 passing tests**.
 - Headless Neovim: **NEOVIM_PHASE1_TEST_OK**.
 - Local pack verification: **packVerify ok** (`gohtml-lsp 0.1.0`, packaged `bin/linux-x64/gohtml-go-helper`, semantic completion `Email`/`Name`/`Role` from the installed tarball with no external helper env).
+- GitHub Actions CI (`.github/workflows/ci.yml`) runs `npm run test:all` and `npm run test:pack` on pull requests and pushes to `main`.
 
 ### 3.2 Functional evidence
 
@@ -72,10 +73,11 @@ Results on 2026-12-14:
 | Template functions | Static `template.FuncMap` literal through `.Funcs(...)` resolves signatures/locations; built-ins (`printf`, `and`, etc.) known; `ParseFS` + `//go:embed` test resolves two embedded files and FuncMap. |
 | TypeScript boundaries | Fixture with `tsconfig` resolves `@web/*` paths, relative imports, DOM, script and `on*`; no-tsconfig project synthesizes ES2022/ESNext + DOM + `allowJs`/`checkJs` + Bundler defaults and resolves a relative module + DOM; config `tsconfig` object with `paths` resolves `@lib/util`; unit test covers string-path `tsconfig` override, real-tsconfig pass-through, and extension globs. Unresolved import emits mapped TS2307; cross-script reference across separate script blocks is isolated (TS2304 when one is a module) and documented below. |
 | Source-map validation/fuzz | Validator rejects placeholder ranges/insertions and host edits overlapping or inside actions; accepts copied ranges/boundaries; 120-iteration deterministic property test over random documents/regions/edits passes. |
-| Formatting | Opt-in config test formats misindented `.gotmpl` to 2-space indentation with actions preserved; default formatting returns no edits; formatter unit tests cover idempotence, CRLF, raw blocks (including single-line raw elements), parse-error no-op, action-byte preservation; Prettier tests cover enabled/disabled/action-skipping/missing fallback. |
-| Neovim | Plugin auto-attaches one `gohtml_lsp` client per buffer, UTF-16 on emoji/CJK, no gopls, completions, hover/definition, diagnostics, `:GohtmlFormat`, `:checkhealth gohtml_lsp`, helper/tsconfig/config health states. |
+| Formatting | Opt-in config test formats misindented `.gotmpl` to 2-space indentation with actions preserved; default formatting returns no edits; formatter unit/property tests cover idempotence, CRLF, raw blocks (including single-line raw elements), parse-error no-op, action-byte preservation; Prettier tests cover enabled/disabled/action-skipping/multiple-block idempotence/missing fallback. |
+| Neovim | Plugin auto-attaches one `gohtml_lsp` client per buffer, UTF-16 on emoji/CJK, no gopls, completions, hover/definition, diagnostics, `:GohtmlFormat`, `:checkhealth gohtml_lsp`, helper/tsconfig/config/node/TypeScript/gopls-conflict health states. |
 | Packaging | Tarball contains compiled `dist/cli.js`, packaged helper, README, package.json; temp install passes CLI version and packaged-helper semantic completion. |
-| Degradation | Missing-helper test: action completion fails fast, HTML/CSS/TS and local template syntax diagnostics still work. Cold workspace test: completion returns `status=indexing` in under 100 ms without fabricated items. |
+| Degradation | Missing-helper test: action completion fails fast, HTML/CSS/TS and local template syntax diagnostics still work. Cold workspace test: completion returns `status=indexing` in under 100 ms without fabricated items. Single-file test outside a Go module uses file-directory fallback and keeps embedded CSS working. |
+| Conformance/faults | LSP rejects malformed completion/hover/definition params and unknown methods without crashing; helper tests cover malformed JSON/params, notifications, truncation/exit, and fuzz malformed `parseTemplate` params; parse diagnostics are deduped. |
 
 ### 3.3 Corpus and acceptance measurements
 
@@ -101,8 +103,8 @@ Interpretation:
 All MUST items are implemented and exercised, with these explicit implementation notes/deviations:
 
 1. **Formatting provider advertisement:** Volar capabilities are static, so `documentFormattingProvider` is always advertised; when `format.enabled` is false, the plugin returns no edits. This keeps config reload (enabling formatting without restart) working while preserving opt-in behavior.
-2. **Template-tree watcher coverage:** config-file reload is tested end-to-end. The recursive template-tree watcher is implemented (Go/config changes trigger reindex + refresh; template-only changes refresh without reloading Go packages) but is only indirectly exercised by the same helper/refresh path; no platform-specific watcher test was added.
-3. **Single-file mode:** implemented via fallback root handling in the helper and plugin, but not covered by a dedicated automated test.
+2. **Template-tree watcher coverage:** end-to-end LSP tests cover config/custom template-root reloads, Go reindexing, and template-only refresh without reloading Go packages. Recursive `fs.watch` remains platform-dependent and logs clearly when unavailable.
+3. **Single-file mode:** implemented and covered by dedicated helper fallback and LSP single-file tests.
 4. **Diagnostics transport:** Phase 1 uses Volar's push path because template diagnostics are marked `interFileDependencies: true` and the server refreshes when indexing completes; duplicate push/pull publication does not occur.
 5. **Prettier scope:** Prettier is optional and skips any CSS/JS block containing template actions, preserving them byte-for-byte; action-containing blocks use the conservative formatter path only.
 6. **`gotype:` comments:** not implemented; `dataTypes` and `templateSets` config overrides cover the type-hint use case.

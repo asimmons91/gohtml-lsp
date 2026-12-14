@@ -33,6 +33,25 @@ test('Prettier skips blocks containing template actions', async () => {
   assert.equal(out, doc);
 });
 
+test('Prettier formats multiple action-free blocks and preserves action blocks', async () => {
+  const doc = [
+    '<div>',
+    '<style>.a{color:red}</style>',
+    '<style>.b { color: {{.Color}}; }</style>',
+    '<script>const x={a:1}</script>',
+    '</div>',
+    '',
+  ].join('\n');
+  const logs: string[] = [];
+  const once = await formatEmbeddedWithPrettier(doc, prettierConfig(true), REPO_ROOT, (m) => logs.push(m));
+  assert.match(once, /\.a \{\n  color: red;\n\}/);
+  assert.match(once, /<style>\.b \{ color: \{\{\.Color\}\}; \}<\/style>/);
+  assert.match(once, /const x = \{ a: 1 \};/);
+  assert.equal(logs.length, 0);
+  const twice = await formatEmbeddedWithPrettier(once, prettierConfig(true), REPO_ROOT, (m) => logs.push(m));
+  assert.equal(twice, once);
+});
+
 test('Prettier failure/missing degrades to unchanged output with a log', async () => {
   const doc = '<style>.a{color:red}</style>\n';
   const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gohtml-no-prettier-'));

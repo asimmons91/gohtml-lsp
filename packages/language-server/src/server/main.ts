@@ -12,6 +12,7 @@ import {
 import { create as createCssService } from 'volar-service-css';
 import { create as createHtmlService } from 'volar-service-html';
 import { create as createTypeScriptServices } from 'volar-service-typescript';
+import { ErrorCodes, ResponseError } from 'vscode-languageserver';
 import { HelperClient } from '../helper/client';
 import { ConfigManager, parseCliArgs, toProjectSettings, type GohtmlConfig } from '../config';
 import { resolveHelperBin, resolveTypescriptLibDir } from '../paths';
@@ -51,6 +52,22 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
   const parsedCli = parseCliArgs(argv);
   const configPath = options.configPath ?? parsedCli.configPath;
   const connection = createConnection();
+  for (const method of ['onCompletion', 'onHover', 'onDefinition'] as const) {
+    const original = (connection as any)[method]?.bind(connection);
+    if (typeof original !== 'function') continue;
+    (connection as any)[method] = (handler: any) =>
+      original((params: any, ...rest: any[]) => {
+        const position = params?.position;
+        if (
+          typeof params?.textDocument?.uri !== 'string' ||
+          typeof position?.line !== 'number' ||
+          typeof position?.character !== 'number'
+        ) {
+          throw new ResponseError(ErrorCodes.InvalidParams, `${method.slice(2)} requires textDocument.uri and position`);
+        }
+        return handler(params, ...rest);
+      });
+  }
   const server = createServer(connection);
   connection.listen();
 
