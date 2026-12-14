@@ -7,7 +7,7 @@ gohtml-lsp is a planned editor-agnostic LSP for Go `html/template`, covering tem
 - `docs/roadmap.md` — current scope, decisions, phases, and gates.
 - `docs/phase-0-requirements.md` — Phase 0 requirements and Gate 0 criteria.
 - `docs/phase-0-report.md` — current Gate 0 evidence, corpus results, and open items.
-- `docs/adr/` — ADR-001 (runtime contract) and proposed ADR-002 (inline JS/TS contract).
+- `docs/adr/` — ADR-001 (runtime contract) and accepted ADR-002 (project-aware inline JS/TS contract).
 - `spike/phase0/README.md` — spike layout, commands, and limitations.
 - `reports/Go HTML template LSP architecture.md` — model B+ rationale.
 - `research_notes/Go HTML template LSP architecture/` — raw evidence, not decisions. It contains earlier/superseded recommendations (for example model E); if it conflicts with `docs/`, follow `docs/`.
@@ -31,11 +31,12 @@ gohtml-lsp is a planned editor-agnostic LSP for Go `html/template`, covering tem
 
 ## Phase 0 guardrails
 
-- Phase 0 is a throwaway spike; keep ADRs, fixtures, tests, measurements, and lessons, not production code. Phase 1 must not start before Gate 0 passes, and spike code must not be imported by production packages.
-- Prototype **project-aware TypeScript first**; ADR-002 is proposed but the final V1 inline JS/TS contract is a Gate 0 decision. Per-script TypeScript is the recorded fallback.
+- Phase 0 is a throwaway spike; keep ADRs, fixtures, tests, measurements, and lessons, not production code. Gate 0 received a **conditional pass**; Phase 1 may start only with the recorded entry risks, and spike code must not be imported by production packages.
+- **Project-aware TypeScript is accepted** (ADR-002). Per-script TypeScript remains the recorded fallback if a hard blocker appears.
 - Go helper scope is tolerant action spans + JSON-RPC + real `go/packages`/`go/types` dot lookup. No template graph, FuncMaps, escaping analyzer, formatter, or dynamic call-site discovery yet.
 - Volar fallback to a custom virtual-document layer only on a hard blocker defined in `docs/phase-0-requirements.md`; awkward APIs, debugging cost, or unoptimized latency do not trigger it. Do not patch Volar upstream.
-- Correctness/mapping invariants are pass/fail; coverage, latency, and memory are advisory baselines. Record corpus evidence rather than guessing.
+- Correctness/mapping invariants are pass/fail; coverage, latency, and memory are advisory baselines. Record corpus evidence rather than guessing. The V1 dot-type target is **80%** for direct dot actions in projects with a supported static call site.
+- Large-module first-completion load is a **Phase 1 entry blocker**; do not treat the ~29 s corpus case as acceptable default UX. Source-map unsafe-edit validation/fuzzing is also Phase 1 work.
 - `.gotmpl` and `.gohtml` are the Phase 0 file types. `.html` remains opt-in/Phase 1 scope.
 
 ## Documentation conventions

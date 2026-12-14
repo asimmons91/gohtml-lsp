@@ -2,7 +2,7 @@
 
 **Throwaway spike. Not production code.**
 
-Phase 0 proves the seam for model B+: one editor-facing Node/TypeScript LSP built on Volar, one native Go semantic helper, and gopls kept out of template buffers. See the [Phase 0 requirements](../../docs/phase-0-requirements.md) and [Gate 0 report](../../docs/phase-0-report.md).
+Phase 0 proves the seam for model B+: one editor-facing Node/TypeScript LSP built on Volar, one native Go semantic helper, and gopls kept out of template buffers. Gate 0 received a **conditional pass** on 2026-12-14; Phase 1 must address large-module load latency and source-map edit validation/fuzzing. See the [Phase 0 requirements](../../docs/phase-0-requirements.md) and [Gate 0 report](../../docs/phase-0-report.md).
 
 ## What works
 

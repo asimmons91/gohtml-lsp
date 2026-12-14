@@ -21,7 +21,7 @@ This document defines what Phase 0 must build, test, measure, and record. It is 
 
 | Area | Phase 0 choice |
 |---|---|
-| Inline JS/TS prototype | **Project-aware TypeScript first.** Phase 0 prototypes project-aware virtual TS documents and gathers evidence. The final V1 contract remains a Gate 0 decision; per-script TypeScript is the documented fallback if project-aware TS hits a hard blocker. |
+| Inline JS/TS prototype | **Project-aware TypeScript first.** Phase 0 prototypes project-aware virtual TS documents and gathers evidence. Gate 0 accepted project-aware TypeScript (ADR-002); per-script TypeScript remains the documented fallback if a hard blocker emerges. |
 | Volar fallback | **Hard blocker only.** Awkward APIs, debugging cost, or unoptimized performance do not trigger fallback. |
 | Go helper depth | **Spans + real dot types.** Tolerant action scanner/parser, JSON-RPC protocol, minimal call-site discovery for one pattern, and real `go/packages` + `go/types` field lookup on the corpus. No full template graph, FuncMaps, or escaping analysis. |
 | Corpus | **Hand-written fixture + 2–3 real projects.** |

@@ -1,6 +1,6 @@
 # Phase 0 Report — Gate 0 Evidence
 
-- **Status:** Draft evidence package; Gate 0 review pending
+- **Status:** **Gate 0 conditional pass** — accepted 2026-12-14
 - **Date:** 2026-12-14
 - **Requirements:** [Phase 0 Requirements](phase-0-requirements.md)
 - **Roadmap:** [High-Level Roadmap to V1](roadmap.md)
@@ -15,7 +15,7 @@ Project-aware TypeScript also works on the seam fixture: module aliases from `ts
 
 The main caveat is corpus semantic coverage. The small official Go example resolves all 8 direct dot actions to concrete types; the larger real projects use dynamic template paths or embedded template strings, so their dot actions are recorded as unresolved by the intentionally narrow Phase 0 call-site discovery. This is a coverage limitation, not a crash or mapping failure.
 
-**Recommendation:** accept ADR-002's project-aware TypeScript contract and proceed to Phase 1 after the Gate 0 partials in Section 6 are closed or explicitly waived. Gate 0 has not been formally signed off yet.
+**Disposition:** Gate 0 is a **conditional pass** (2026-12-14). ADR-002's project-aware TypeScript contract is accepted, and the V1 dot-type target is at least **80% of direct dot actions in projects with a supported static call site**. Phase 1 may start while closing the recorded entry risks: source-map unsafe-edit validation/fuzzing and large-module loading/caching. The ~29 s first-completion case must not remain the default UX.
 
 ## 2. Environment
 
@@ -31,6 +31,7 @@ The main caveat is corpus semantic coverage. The small official Go example resol
 | Volar | 2.4.33 |
 | volar-service-html / css / typescript | 0.0.72 |
 | Helper protocol | 0.1.0 |
+| Dependency licenses | Volar/Volar services MIT; `vscode-html-languageservice` / `vscode-css-languageservice` MIT; TypeScript Apache-2.0; corpus BSD-3-Clause, MIT, MIT |
 
 ## 3. Implemented seam
 
@@ -110,16 +111,17 @@ Unresolved reasons in the two larger projects are dominated by **no supported te
 | G0-5 Neovim contract | **Pass** | One client, UTF-16, filetypes, edit application, no gopls, incremental didChange follow-up. |
 | G0-6 Volar go/no-go | **Pass** | No upstream patches or hard blockers; fallback rule remains documented. |
 | G0-7 Diagnostics smoke test | **Pass** | Zero diagnostics on the clean fixture; broken action maps a helper diagnostic to the host range. |
-| G0-8 Decisions/artifacts | **Partial** | ADR-001, proposed ADR-002, report, manifest, fixtures, and measurement scripts exist. Final Gate 0 signoff and ADR-002 acceptance are pending. |
+| G0-8 Decisions/artifacts | **Pass (conditional)** | ADR-001 and accepted ADR-002 exist, along with this report, the corpus manifest, fixtures, and measurement scripts. Conditional-pass entry risks are recorded for Phase 1. |
 
-## 6. Open Gate 0 items
+## 6. Conditional-pass follow-ups
 
-1. **Accept or reject ADR-002.** Phase 0 demonstrated project-aware TypeScript on the fixture; the final V1 boundary is still a Gate 0 decision. If rejected, record the per-script fallback and V1 scope change.
-2. **Add source-map unsafe-edit validation and fuzzing.** Placeholder mappings currently prevent completion from reaching placeholders, but there is no dedicated edit validator for future formatting/code actions.
-3. **Set the V1 dot-type coverage target.** The corpus baseline is recorded; the minimum acceptable target is not yet defined.
-4. **Confirm project-model and formatting provisional defaults.** The roadmap's `.html` opt-in, custom-delimiter, formatter, and diagnostics defaults remain provisional.
-5. **Decide how to handle large-module load latency.** First completion on the website-template corpus took ~29 s with Phase 0's `./...` package load. Phase 1 needs scoped loading, caching, and explicit timeout/partial-index behavior before V1.
-6. **Optional licensing/security review.** The future escaping fork will use BSD-licensed Go standard-library code. Phase 0 does not yet fork or ship it.
+1. **Project-aware TypeScript is accepted (ADR-002).** Keep Phase 1 scope aligned with the per-template project-context contract; the per-script fallback remains documented.
+2. **Add source-map unsafe-edit validation and fuzzing in Phase 1.** Placeholder mappings currently prevent completion from reaching placeholders, but there is no dedicated edit validator for future formatting/code actions.
+3. **V1 dot-type target is 80%** of direct dot actions in projects with a supported static call site. Dynamic/unresolved cases remain recorded separately.
+4. **Confirm project-model and formatting provisional defaults during Phase 1.** The roadmap's `.html` opt-in, custom-delimiter, formatter, and diagnostics defaults remain provisional.
+5. **Large-module load is a Phase 1 entry blocker.** Solve scoped `go/packages` loading, caching, and bounded partial-index behavior; the ~29 s first-completion corpus case is the reference failure.
+6. **Complete TypeScript boundary measurements.** TypeScript without a `tsconfig`, unresolved imports, and cross-script references were not fully measured in Phase 0; add them to the Phase 1 evidence.
+7. **Optional licensing/security review.** The future escaping fork will use BSD-licensed Go standard-library code. Phase 0 does not yet fork or ship it.
 
 ## 7. Known limitations / non-goals
 
@@ -127,5 +129,5 @@ Unresolved reasons in the two larger projects are dominated by **no supported te
 - Call-site discovery supports static `ParseFiles`/`ParseGlob`; dynamic paths, embedded template strings, and `ParseFS` are unresolved.
 - `.html` is not auto-associated; Phase 0 targets `.gotmpl` and `.gohtml`.
 - No template formatter, custom delimiters, template navigation, or full diagnostics engine.
-- Project-aware TypeScript is proven on the fixture, not yet on a large real project.
+- Project-aware TypeScript is proven on the fixture, not yet on a large real project; no-tsconfig, unresolved-import, and cross-script reference cases remain Phase 1 measurements.
 - Phase 0 code is throwaway and must not be promoted to production without the Phase 1 rewrite/decision.

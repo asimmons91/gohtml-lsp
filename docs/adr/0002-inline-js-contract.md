@@ -1,6 +1,6 @@
 # ADR-002: Inline JavaScript/TypeScript Contract
 
-- **Status:** Proposed — pending Gate 0 review
+- **Status:** Accepted — Gate 0 conditional pass, 2026-12-14
 - **Date:** 2026-12-14
 
 ## Context
@@ -24,7 +24,7 @@ Template actions inside scripts and handlers are replaced with type-safe placeho
 - Neovim resolves the same project-aware TypeScript behavior through UTF-16 positions.
 - The full evidence table is in `docs/phase-0-report.md`.
 
-## Proposed decision
+## Decision
 
 Use **project-aware TypeScript virtual documents per template** for V1:
 
@@ -34,12 +34,12 @@ Use **project-aware TypeScript virtual documents per template** for V1:
 - Template actions become type-safe placeholders with disabled semantic/verification/completion mappings.
 - The V1 contract excludes project-wide TypeScript refactors and cross-file TypeScript rename.
 
-If a hard blocker is discovered during the Gate 0 review, the documented fallback is per-script TypeScript: completion, hover, signature help, diagnostics, DOM lib, and `tsconfig` when resolvable, without project-aware module resolution.
+If a hard blocker is discovered later, the documented fallback is per-script TypeScript: completion, hover, signature help, diagnostics, DOM lib, and `tsconfig` when resolvable, without project-aware module resolution.
 
 ## Consequences
 
-- V1 carries the larger TypeScript-project integration and must re-baseline scope if the project-aware path is accepted.
+- V1 carries the larger TypeScript-project integration; Phase 1 must solve scoped package loading/caching so first-request latency is not dominated by whole-module analysis.
 - Virtual TS file paths must be stable and under/near the template directory so imports resolve.
 - Actions inside JS strings and expressions need context-specific placeholders (`x`, `null`, or `(null as any)`).
 - Inline scripts are not full TypeScript projects; project-wide refactors, cross-file rename, and arbitrary build semantics remain out of scope.
-- Gate 0 must either accept this proposal or record the per-script fallback and the resulting V1 scope change.
+- If a hard blocker emerges, the recorded per-script fallback applies and V1 scope must be adjusted before Phase 2 freeze.
