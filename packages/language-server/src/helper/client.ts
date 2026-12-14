@@ -78,9 +78,12 @@ export class HelperClient {
       this.binPath = options.binPath;
       restart = true;
     }
-    if (options.cwd !== undefined) this.cwd = options.cwd;
+    if (options.cwd !== undefined && options.cwd !== this.cwd) {
+      this.cwd = options.cwd;
+      restart = true;
+    }
     if (options.requestTimeoutMs !== undefined) this.timeoutMs = options.requestTimeoutMs;
-    if (restart) this.resetChild('helper binary path changed');
+    if (restart) this.resetChild('helper launch options changed');
   }
 
   setNotificationHandler(handler: (method: string, params: unknown) => void): void {
@@ -141,20 +144,35 @@ export class HelperClient {
 
   private async spawnAndInitialize(): Promise<InitializeResult> {
     if (this.disposed) throw new Error('helper client disposed');
-    this.spawnChild();
-    const result = await this.rawRequest<InitializeResult>('initialize', {
-      protocolVersion: PROTOCOL_VERSION,
-      rootUri: this.cwd,
-    });
-    if (result.protocolVersion !== PROTOCOL_VERSION) {
-      throw new Error(
-        `helper protocol mismatch: expected ${PROTOCOL_VERSION}, got ${result.protocolVersion}`,
-      );
+    const child = this.spawnChild();
+    try {
+      const result = await this.rawRequest<InitializeResult>('initialize', {
+        protocolVersion: PROTOCOL_VERSION,
+        rootUri: this.cwd,
+      });
+      if (result.protocolVersion !== PROTOCOL_VERSION) {
+        throw new Error(
+          `helper protocol mismatch: expected ${PROTOCOL_VERSION}, got ${result.protocolVersion}`,
+        );
+      }
+      return result;
+    } catch (error) {
+      // A helper that failed initialization must not stay alive and be lost
+      // when the next request spawns a replacement process.
+      if (this.child === child) {
+        this.resetChild(`helper initialization failed: ${String(error)}`);
+      } else {
+        try {
+          child.kill();
+        } catch {
+          // ignore
+        }
+      }
+      throw error;
     }
-    return result;
   }
 
-  private spawnChild(): void {
+  private spawnChild(): ChildProcessWithoutNullStreams {
     this.log(`starting helper ${this.binPath}`);
     const child = spawn(this.binPath, [], {
       cwd: this.cwd,
@@ -170,10 +188,11 @@ export class HelperClient {
         if (line.trim()) this.log(`helper: ${line}`);
       }
     });
-    child.on('error', (error) => this.handleExit(`spawn error: ${error.message}`));
+    child.on('error', (error) => this.handleExit(child, `spawn error: ${error.message}`));
     child.on('exit', (code, signal) => {
-      if (!this.disposed) this.handleExit(`helper exited code=${code} signal=${signal}`);
+      if (!this.disposed) this.handleExit(child, `helper exited code=${code} signal=${signal}`);
     });
+    return child;
   }
 
   private handleLine(line: string): void {
@@ -207,17 +226,16 @@ export class HelperClient {
     }
   }
 
-  private handleExit(reason: string): void {
-    if (!this.child) return;
-    this.log(reason);
-    this.child = undefined;
-    this.ready = undefined;
+  private closeLines(): void {
     try {
       this.lines?.close();
     } catch {
       // ignore
     }
     this.lines = undefined;
+  }
+
+  private rejectPending(reason: string): void {
     for (const [id, pending] of this.pending) {
       this.pending.delete(id);
       clearTimeout(pending.timer);
@@ -225,11 +243,22 @@ export class HelperClient {
     }
   }
 
+  private handleExit(child: ChildProcessWithoutNullStreams, reason: string): void {
+    // Ignore exit events from a helper we already replaced after a timeout.
+    if (this.child !== child) return;
+    this.log(reason);
+    this.child = undefined;
+    this.ready = undefined;
+    this.closeLines();
+    this.rejectPending(reason);
+  }
+
   private resetChild(reason: string): void {
     const child = this.child;
-    this.handleExit(reason);
+    if (!child) return;
+    this.handleExit(child, reason);
     try {
-      child?.kill();
+      child.kill();
     } catch {
       // ignore
     }
@@ -244,8 +273,14 @@ export class HelperClient {
     const payload = JSON.stringify({ jsonrpc: '2.0', id, method, params });
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new Error(`helper request ${method} timed out after ${this.timeoutMs}ms`));
+        if (!this.pending.delete(id)) return;
+        const message = `helper request ${method} timed out after ${this.timeoutMs}ms`;
+        reject(new Error(message));
+        // The Go helper handles requests sequentially. Kill the stuck process so
+        // queued requests fail fast and the next request starts a clean one.
+        if (this.child === child) {
+          this.resetChild(`${message}; restarting helper`);
+        }
       }, this.timeoutMs);
       timer.unref?.();
       this.pending.set(id, {
@@ -280,29 +315,29 @@ export class HelperClient {
     } finally {
       this.disposed = true;
       this.ready = undefined;
+      this.closeLines();
       try {
         child?.kill();
       } catch {
         // ignore
       }
       if (this.child === child) this.child = undefined;
-      for (const [id, pending] of this.pending) {
-        this.pending.delete(id);
-        clearTimeout(pending.timer);
-        pending.reject(new Error('helper client disposed'));
-      }
+      this.rejectPending('helper client disposed');
     }
   }
 
   kill(): void {
     this.disposed = true;
+    const child = this.child;
+    this.child = undefined;
+    this.ready = undefined;
+    this.closeLines();
+    this.rejectPending('helper client killed');
     try {
-      this.child?.kill();
+      child?.kill();
     } catch {
       // ignore
     }
-    this.child = undefined;
-    this.ready = undefined;
   }
 }
 

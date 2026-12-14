@@ -98,6 +98,21 @@ func FindActionAt(actions []Action, offset int) *Action {
 // TrimmedContent returns the action body with surrounding whitespace and trim
 // markers removed, plus its byte start/end offsets.
 func TrimmedContent(text string, start, end int) (int, int, string) {
+	if start < 0 {
+		start = 0
+	}
+	if end < 0 {
+		end = 0
+	}
+	if start > len(text) {
+		start = len(text)
+	}
+	if end > len(text) {
+		end = len(text)
+	}
+	if start > end {
+		start = end
+	}
 	for start < end && isSpace(text[start]) {
 		start++
 	}

@@ -106,16 +106,61 @@ test('analyzeTemplate masks HTML, extracts CSS/TS/handler docs, and disables pla
   assert.equal(analysis.styles[1].text, '.gohtml-style { color: red }');
   assert.equal(
     analysis.scripts[0].text,
-    'import * as web from "@web/roles"; const u = null; const s = "x"; console.',
+    'import * as web from "@web/roles"; const u = /** @type {any} */ (null); const s = "x"; console.',
   );
   assert.equal(analysis.scripts[0].languageId, 'javascript');
-  assert.equal(analysis.handlers[0].text, 'console.log((null as any))');
+  assert.equal(
+    analysis.handlers[0].text,
+    'function __gohtml_handler(this: any, event: any) {\nconsole.log((null as any))\n}',
+  );
   assert.equal(analysis.handlers[0].languageId, 'typescript');
   for (const spec of [analysis.html, ...analysis.styles, ...analysis.scripts, ...analysis.handlers]) {
     for (const mapping of spec.mappings) {
       assert.equal(mapping.data.format, false, `${spec.id} embedded formatting must be disabled in Volar mappings`);
     }
   }
+});
+
+test('only real HTML event-handler attributes become wrapper documents', () => {
+  const doc = [
+    '<div only="not js" once="not js" one="not js" on="not js">',
+    '<button onclick="return false" onkeydown="console.log(1)">x</button>',
+    '</div>',
+  ].join('');
+  const analysis = analyzeTemplate(doc);
+  assert.equal(analysis.handlers.length, 2);
+  assert.deepEqual(analysis.handlers.map((h) => h.text), [
+    'function __gohtml_handler(this: any, event: any) {\nreturn false\n}',
+    'function __gohtml_handler(this: any, event: any) {\nconsole.log(1)\n}',
+  ]);
+});
+
+test('non-BMP characters inside actions preserve mask length and later embedded ranges', () => {
+  const doc = [
+    '{{printf "😀" .}}',
+    '<style>.a { color: red; }</style>',
+    '<script>console.log(1)</script>',
+    '<button onclick="console.log(2)">x</button>',
+  ].join('\n');
+  const analysis = analyzeTemplate(doc);
+  assert.equal(analysis.finalHtmlMask.length, doc.length);
+  assert.equal(analysis.html.text.length, doc.length);
+  assert.equal(analysis.styles[0].text, '.a { color: red; }');
+  assert.equal(analysis.scripts[0].text, 'console.log(1)');
+  assert.ok(analysis.handlers[0].text.includes('console.log(2)'));
+});
+
+test('HTML raw block scanning is length-preserving for Unicode lowercase expansions', () => {
+  const doc = [
+    '<script>const city = "İ"; console.log(city);</script>',
+    '<p class="x">{{.Title}}</p>',
+    '<style>/* İ */ .a { color: red; }</style>',
+  ].join('\n');
+  const analysis = analyzeTemplate(doc);
+  assert.equal(analysis.html.text.length, doc.length);
+  assert.equal(analysis.scripts[0].text, 'const city = "İ"; console.log(city);');
+  assert.ok(analysis.attrs.some((attr) => attr.name === 'class'));
+  assert.equal(analysis.styles[0].text, '/* İ */ .a { color: red; }');
 });
 
 test('virtual code exposes root/embedded ids and updates cleanly', () => {
@@ -204,7 +249,7 @@ test('CRLF micro-fixture preserves line endings and maps all regions', () => {
   assert.equal((analysis.finalHtmlMask.match(/\r\n/g) ?? []).length, (text.match(/\r\n/g) ?? []).length);
   assert.equal(analysis.styles.length, 1);
   assert.equal(analysis.scripts.length, 1);
-  assert.match(analysis.scripts[0].text, /const user = null;/);
+  assert.ok(analysis.scripts[0].text.includes('const user = /** @type {any} */ (null);'));
   assert.match(analysis.scripts[0].text, /const name = "x";/);
   assert.ok(!analysis.html.text.includes('{{'));
   assert.ok(analysis.html.text.includes('😀 '));

@@ -543,6 +543,71 @@ func main() {
   }
 });
 
+test('project config tsconfig override reloads synthesized tsconfig without restarting', async () => {
+  const root = tempProject({
+    '.gohtml-lsp.json': JSON.stringify({ templateExtensions: ['.gotmpl'] }),
+    'main.go': `package main
+
+import (
+	"html/template"
+	"os"
+)
+
+type PageData struct{ Title string }
+
+func main() {
+	tmpl := template.Must(template.ParseFiles("page.gotmpl"))
+	_ = tmpl.Execute(os.Stdout, PageData{})
+}
+`,
+    'lib/util.ts': 'export function shout(s: string): string { return s.toUpperCase(); }\n',
+    'page.gotmpl': `<p>{{.Title}}</p>
+<script type="module">
+  import { shout } from "@lib/util";
+  const x = shout("hi");
+  console.log(x);
+</script>
+`,
+  });
+  const client = new LspTestClient({
+    serverEntry: SERVER_ENTRY,
+    cwd: REPO_ROOT,
+    env: { GOHTML_HELPER_BIN: HELPER_BIN },
+  });
+  try {
+    await client.start(root);
+    const file = path.join(root, 'page.gotmpl');
+    const uri = pathToFileURL(file).href;
+    const text = fs.readFileSync(file, 'utf8');
+    client.didOpen(uri, 'gotmpl', text);
+    const before = await waitFor(
+      () => Promise.resolve(client.diagnostics.get(uri) ?? []),
+      (value) => value.some((d) => String(d.message).includes("Cannot find module '@lib/util'")),
+      15_000,
+    );
+    assert.ok(before.some((d) => String(d.message).includes("Cannot find module '@lib/util'")));
+
+    fs.writeFileSync(
+      path.join(root, '.gohtml-lsp.json'),
+      JSON.stringify({
+        templateExtensions: ['.gotmpl'],
+        tsconfig: { compilerOptions: { baseUrl: '.', paths: { '@lib/*': ['lib/*'] } } },
+      }),
+    );
+    await waitFor(
+      () => Promise.resolve(client.diagnostics.get(uri) ?? []),
+      (value) => !value.some((d) => String(d.message).includes("Cannot find module '@lib/util'")),
+      15_000,
+    );
+  } catch (error) {
+    console.error('server stderr:\n' + client.stderr.slice(-5000));
+    throw error;
+  } finally {
+    await client.dispose();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('helper outage degrades fast while HTML/CSS/TS and local template syntax keep working', async () => {
   const client = new LspTestClient({
     serverEntry: SERVER_ENTRY,

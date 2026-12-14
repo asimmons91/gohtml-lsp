@@ -24,11 +24,13 @@ local server_entry = vim.env.GOHTML_SERVER_ENTRY
 local helper_bin = vim.env.GOHTML_HELPER_BIN
 local fixture_dir = vim.env.GOHTML_FIXTURE_DIR
 local html_project_dir = vim.env.GOHTML_HTML_PROJECT_DIR
+local no_html_project_dir = vim.env.GOHTML_NO_HTML_PROJECT_DIR
 local nvim_runtime = vim.env.GOHTML_RUNTIME
 local result_file = vim.env.GOHTML_RESULT_FILE
 for name, value in pairs({
   GOHTML_NODE = node, GOHTML_SERVER_ENTRY = server_entry, GOHTML_HELPER_BIN = helper_bin,
   GOHTML_FIXTURE_DIR = fixture_dir, GOHTML_HTML_PROJECT_DIR = html_project_dir,
+  GOHTML_NO_HTML_PROJECT_DIR = no_html_project_dir,
   GOHTML_RUNTIME = nvim_runtime, GOHTML_RESULT_FILE = result_file,
 }) do
   if not value then fail('missing environment variable ' .. name) end
@@ -295,6 +297,14 @@ local function main()
   local _, html_labels = wait_completion(html_page, '.User.}}', #'.User.', 'Email')
   assert_contains(html_labels, 'Name', '.html action completion missing Name')
   summary.html_project = html_labels
+
+  -- html=true alone must not attach .html buffers unless project config opts in.
+  vim.cmd('edit ' .. vim.fn.fnameescape(no_html_project_dir .. '/page.html'))
+  local no_html_buf = vim.api.nvim_get_current_buf()
+  assert_true(vim.bo[no_html_buf].filetype == 'html', 'expected html filetype for no-opt-in buffer')
+  vim.wait(800, function() return false end, 50)
+  assert_true(#clients_for(no_html_buf) == 0, 'html=true attached .html without project config opt-in')
+  summary.no_html_attach = true
 
   local bad_buf = open_file(html_project_dir .. '/bad.gotmpl', 'gotmpl')
   local ok, bad_diags = diagnostic_wait(bad_buf, function(diags)

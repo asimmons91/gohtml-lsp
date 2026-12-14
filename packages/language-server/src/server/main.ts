@@ -61,6 +61,9 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
   let refreshTimer: NodeJS.Timeout | undefined;
   let configWatcher: fs.FSWatcher | undefined;
   let templateWatcher: fs.FSWatcher | undefined;
+  let syntheticTsconfig: string | undefined;
+  let syntheticTsconfigVersion = 0;
+  let syntheticTsconfigPath = '';
 
   const refresh = (): void => {
     if (refreshTimer) clearTimeout(refreshTimer);
@@ -95,11 +98,33 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
     });
   };
 
+  const updateSyntheticTsconfig = (): boolean => {
+    if (!configManager) return false;
+    let next: string | undefined;
+    try {
+      next = computeSyntheticTsconfig(rootPath, configManager.config);
+    } catch (error) {
+      console.error(`[gohtml-lsp] failed to apply tsconfig config override: ${String(error)}; using project/inferred TypeScript options`);
+      next = undefined;
+    }
+    if (next === syntheticTsconfig) return false;
+    syntheticTsconfig = next;
+    syntheticTsconfigVersion++;
+    try {
+      const project = server.project as { reload?: () => void } | undefined;
+      project?.reload?.();
+    } catch (error) {
+      console.error(`[gohtml-lsp] failed to reload TypeScript project: ${String(error)}`);
+    }
+    return true;
+  };
+
   const reloadConfig = (): void => {
     if (!configManager) return;
     const resolved = configManager.reload();
     logIssues(resolved.issues);
     applyConfigToHelper();
+    updateSyntheticTsconfig();
     void configureHelper();
     refresh();
   };
@@ -175,33 +200,40 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
     });
 
     // Synthesize tsconfig defaults when the project has none, or when config
-    // overrides tsconfig. The server serves this virtual file at <root>/tsconfig.json.
-    let syntheticTsconfig: string | undefined;
+    // overrides tsconfig. The server serves this virtual file at <root>/tsconfig.json
+    // and updates it when config reloads or workspace settings arrive.
+    syntheticTsconfigPath = path.resolve(rootPath, 'tsconfig.json');
     try {
       syntheticTsconfig = computeSyntheticTsconfig(rootPath, config);
     } catch (error) {
       console.error(`[gohtml-lsp] failed to apply tsconfig config override: ${String(error)}; using project/inferred TypeScript options`);
+      syntheticTsconfig = undefined;
     }
-    if (syntheticTsconfig !== undefined) {
-      const tsconfigPath = path.resolve(rootPath, 'tsconfig.json');
+    syntheticTsconfigVersion++;
+    {
       const fsApi = server.fileSystem as any;
       const originalStat = fsApi.stat.bind(fsApi);
       const originalReadFile = fsApi.readFile.bind(fsApi);
       const isSynthetic = (uri: any): boolean => {
         try {
-          return path.resolve(uri.fsPath) === tsconfigPath;
+          return path.resolve(uri.fsPath) === syntheticTsconfigPath;
         } catch {
           return false;
         }
       };
       fsApi.stat = (uri: any) => {
-        if (isSynthetic(uri)) {
-          return { type: 1, ctime: 0, mtime: 0, size: Buffer.byteLength(syntheticTsconfig!, 'utf8') };
+        if (syntheticTsconfig !== undefined && isSynthetic(uri)) {
+          return {
+            type: 1,
+            ctime: 0,
+            mtime: syntheticTsconfigVersion,
+            size: Buffer.byteLength(syntheticTsconfig, 'utf8'),
+          };
         }
         return originalStat(uri);
       };
       fsApi.readFile = (uri: any, encoding?: string) => {
-        if (isSynthetic(uri)) return syntheticTsconfig;
+        if (syntheticTsconfig !== undefined && isSynthetic(uri)) return syntheticTsconfig;
         return originalReadFile(uri, encoding);
       };
     }
@@ -236,6 +268,7 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
           const resolved = configManager.setWorkspaceSettings(settings);
           logIssues(resolved.issues);
           applyConfigToHelper();
+          updateSyntheticTsconfig();
           return configureHelper().then(() => refresh());
         })
         .catch((error) => {

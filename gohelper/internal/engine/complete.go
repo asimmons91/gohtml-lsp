@@ -25,6 +25,9 @@ func (m *Manager) Complete(uri, text string, protoPos protocol.Position) protoco
 		return protocol.CompletionResult{Status: "unsupported", Reason: "Phase 1 only completes dot expressions", Items: empty}
 	}
 	end := off
+	if end < action.ContentStartByte {
+		return protocol.CompletionResult{Status: "unsupported", Reason: "cursor is before action content", Items: empty}
+	}
 	if end > action.ContentEndByte {
 		end = action.ContentEndByte
 	}

@@ -70,7 +70,10 @@ function makeMapping(
 
 function replacePreservingNewlines(segment: string, filler: string): string {
   let out = '';
-  for (const ch of segment) out += ch === '\n' || ch === '\r' ? ch : filler;
+  for (let i = 0; i < segment.length; i++) {
+    const ch = segment[i];
+    out += ch === '\n' || ch === '\r' ? ch : filler;
+  }
   return out;
 }
 
@@ -226,9 +229,11 @@ function buildJsDocument(
   actions: TemplateAction[],
   id: string,
   languageId: 'typescript' | 'javascript',
+  prefix = '',
+  suffix = '',
 ): VirtualDocumentSpec {
   const pieces = splitRange(regionStart, regionEnd, actions);
-  let generated = '';
+  let generated = prefix;
   const mappings: CodeMapping[] = [];
   let state: JsState = { kind: 'code' };
   for (const piece of pieces) {
@@ -242,13 +247,14 @@ function buildJsDocument(
       state = advanceJsState(state, chunk);
     } else {
       const placeholder = state.kind === 'code'
-        ? (languageId === 'typescript' ? '(null as any)' : 'null')
+        ? (languageId === 'typescript' ? '(null as any)' : '/** @type {any} */ (null)')
         : 'x';
       generated += placeholder;
       mappings.push(makeMapping(piece.start, genStart, piece.end - piece.start, placeholder.length, DISABLED));
       // Placeholders are balanced, type-safe tokens and do not change host JS state.
     }
   }
+  generated += suffix;
   return { id, languageId, text: generated, mappings };
 }
 
@@ -261,7 +267,144 @@ function attrByValue(attrs: HtmlAttr[], text: string, name: string): string | un
   return undefined;
 }
 
-/** Analyze a host template and produce all Phase 0 virtual documents and mappings. */
+// HTML event handler content attributes are a fixed set. Do not treat other
+// attributes beginning with "on" (for example `only`, `once`, or `one`) as JS.
+const EVENT_HANDLER_ATTRIBUTES = new Set([
+  'onabort',
+  'onafterprint',
+  'onanimationcancel',
+  'onanimationend',
+  'onanimationiteration',
+  'onanimationstart',
+  'onauxclick',
+  'onbeforecopy',
+  'onbeforecut',
+  'onbeforeinput',
+  'onbeforematch',
+  'onbeforepaste',
+  'onbeforeprint',
+  'onbeforetoggle',
+  'onbeforeunload',
+  'onblur',
+  'oncancel',
+  'oncanplay',
+  'oncanplaythrough',
+  'onchange',
+  'onclick',
+  'onclose',
+  'oncommand',
+  'oncontextlost',
+  'oncontextmenu',
+  'oncontextrestored',
+  'oncopy',
+  'oncuechange',
+  'oncut',
+  'ondblclick',
+  'ondrag',
+  'ondragend',
+  'ondragenter',
+  'ondragleave',
+  'ondragover',
+  'ondragstart',
+  'ondrop',
+  'ondurationchange',
+  'onemptied',
+  'onencrypted',
+  'onended',
+  'onenterpictureinpicture',
+  'onerror',
+  'onfocus',
+  'onfocusin',
+  'onfocusout',
+  'onformdata',
+  'onfullscreenchange',
+  'onfullscreenerror',
+  'ongotpointercapture',
+  'onhashchange',
+  'oninput',
+  'oninvalid',
+  'onkeydown',
+  'onkeypress',
+  'onkeyup',
+  'onlanguagechange',
+  'onleavepictureinpicture',
+  'onload',
+  'onloadeddata',
+  'onloadedmetadata',
+  'onloadstart',
+  'onlostpointercapture',
+  'onmessage',
+  'onmessageerror',
+  'onmousedown',
+  'onmouseenter',
+  'onmouseleave',
+  'onmousemove',
+  'onmouseout',
+  'onmouseover',
+  'onmouseup',
+  'onoffline',
+  'ononline',
+  'onpagehide',
+  'onpagereveal',
+  'onpageshow',
+  'onpageswap',
+  'onpaste',
+  'onpause',
+  'onplay',
+  'onplaying',
+  'onpointercancel',
+  'onpointerdown',
+  'onpointerenter',
+  'onpointerleave',
+  'onpointermove',
+  'onpointerout',
+  'onpointerover',
+  'onpointerup',
+  'onpopstate',
+  'onprogress',
+  'onratechange',
+  'onreadystatechange',
+  'onrejectionhandled',
+  'onreset',
+  'onresize',
+  'onscroll',
+  'onscrollend',
+  'onsearch',
+  'onsecuritypolicyviolation',
+  'onseeked',
+  'onseeking',
+  'onselect',
+  'onselectionchange',
+  'onselectstart',
+  'onslotchange',
+  'onstalled',
+  'onstorage',
+  'onsubmit',
+  'onsuspend',
+  'ontimeupdate',
+  'ontoggle',
+  'ontouchcancel',
+  'ontouchend',
+  'ontouchmove',
+  'ontouchstart',
+  'ontransitioncancel',
+  'ontransitionend',
+  'ontransitionrun',
+  'ontransitionstart',
+  'onunhandledrejection',
+  'onunload',
+  'onvisibilitychange',
+  'onvolumechange',
+  'onwaiting',
+  'onwaitingforkey',
+  'onwebkitanimationend',
+  'onwebkitanimationiteration',
+  'onwebkitanimationstart',
+  'onwebkittransitionend',
+  'onwheel',
+]);
+
+/** Analyze a host template and produce all Phase 1 virtual documents and mappings. */
 export function analyzeTemplate(text: string): TemplateAnalysis {
   const actions = scanTemplateActions(text);
   const prelim = scanHtml(genericMask(text, actions));
@@ -306,6 +449,8 @@ export function analyzeTemplate(text: string): TemplateAnalysis {
   let handlerCount = 0;
   const STYLE_ATTR_PREFIX = '.gohtml-style { ';
   const STYLE_ATTR_SUFFIX = ' }';
+  const HANDLER_PREFIX = 'function __gohtml_handler(this: any, event: any) {\n';
+  const HANDLER_SUFFIX = '\n}';
 
   for (const block of prelim.rawBlocks) {
     if (block.tag === 'style') {
@@ -339,8 +484,19 @@ export function analyzeTemplate(text: string): TemplateAnalysis {
           STYLE_ATTR_SUFFIX,
         ),
       );
-    } else if (attr.name.startsWith('on')) {
-      handlers.push(buildJsDocument(text, attr.valueStart, attr.valueEnd, actions, `handler_${handlerCount++}`, 'typescript'));
+    } else if (EVENT_HANDLER_ATTRIBUTES.has(attr.name)) {
+      handlers.push(
+        buildJsDocument(
+          text,
+          attr.valueStart,
+          attr.valueEnd,
+          actions,
+          `handler_${handlerCount++}`,
+          'typescript',
+          HANDLER_PREFIX,
+          HANDLER_SUFFIX,
+        ),
+      );
     }
   }
 

@@ -582,6 +582,25 @@ func main() {
 	}
 }
 
+func TestCompleteBeforeActionContentDoesNotPanic(t *testing.T) {
+	m := NewManager(nil)
+	for _, tc := range []struct {
+		text      string
+		character int
+	}{
+		{"{{.User.}}", 1},
+		{"{{- .User.}}", 2},
+	} {
+		res := m.Complete("file:///tmp/x.gotmpl", tc.text, protocol.Position{Line: 0, Character: tc.character})
+		if res.Status != "unsupported" {
+			t.Fatalf("%q @ %d: status = %q, want unsupported (%s)", tc.text, tc.character, res.Status, res.Reason)
+		}
+		if len(res.Items) != 0 {
+			t.Fatalf("%q @ %d: expected no items, got %+v", tc.text, tc.character, res.Items)
+		}
+	}
+}
+
 func posAt(t *testing.T, text, needle string, extra int) protocol.Position {
 	t.Helper()
 	idx := strings.Index(text, needle)

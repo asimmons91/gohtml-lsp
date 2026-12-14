@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 
 	"gohtml-lsp/gohelper/internal/position"
 	"gohtml-lsp/gohelper/internal/protocol"
@@ -392,17 +393,22 @@ func isExportedTemplateObject(obj types.Object) bool {
 	return obj != nil && (obj.Exported() || obj.Pkg() == nil)
 }
 
-var globCache = map[string]*regexp.Regexp{}
+var (
+	globCacheMu sync.Mutex
+	globCache   = map[string]*regexp.Regexp{}
+)
 
 // matchGlob matches slash-normalized paths with *, ?, and ** support.
 func matchGlob(pattern, rel string) bool {
 	pattern = filepath.ToSlash(pattern)
 	rel = filepath.ToSlash(rel)
+	globCacheMu.Lock()
 	re, ok := globCache[pattern]
 	if !ok {
 		re = globToRegex(pattern)
 		globCache[pattern] = re
 	}
+	globCacheMu.Unlock()
 	return re.MatchString(rel)
 }
 

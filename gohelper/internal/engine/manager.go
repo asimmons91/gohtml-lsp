@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"log"
 	"os"
 	"path/filepath"
@@ -23,6 +24,7 @@ type workspace struct {
 	Index             *Index
 	generation        uint64
 	started           bool
+	cancel            context.CancelFunc
 }
 
 // Manager owns workspaces and their background indexing state.
@@ -59,22 +61,26 @@ func (m *Manager) Configure(rootUri string, settings protocol.ProjectSettings) p
 	root = filepath.Clean(root)
 	cfg := configFromSettings(settings)
 	m.mu.Lock()
+	if old, ok := m.workspaces[root]; ok && old.cancel != nil {
+		old.cancel()
+	}
 	m.nextGen++
 	gen := m.nextGen
-	ws := &workspace{Root: root, Config: cfg, State: "indexing", started: true, generation: gen}
+	ctx, cancel := context.WithCancel(context.Background())
+	ws := &workspace{Root: root, Config: cfg, State: "indexing", started: true, generation: gen, cancel: cancel}
 	m.workspaces[root] = ws
 	m.mu.Unlock()
-	go m.indexWorkspace(ws, gen)
+	go m.indexWorkspace(ctx, ws, gen)
 	return protocol.ConfigureResult{Ok: true}
 }
 
-func (m *Manager) indexWorkspace(ws *workspace, gen uint64) {
+func (m *Manager) indexWorkspace(ctx context.Context, ws *workspace, gen uint64) {
 	start := time.Now()
-	idx, err := buildIndex(ws.Root, ws.Config)
+	idx, err := buildIndexContext(ctx, ws.Root, ws.Config)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	current, ok := m.workspaces[ws.Root]
-	if !ok || current != ws || ws.generation != gen {
+	if !ok || current != ws || ws.generation != gen || ctx.Err() != nil {
 		return
 	}
 	if err != nil {
@@ -132,8 +138,13 @@ func (m *Manager) workspaceForFile(filePath string) *workspace {
 			m.nextGen++
 			ws.generation = m.nextGen
 			ws.State = "indexing"
+			if ws.cancel != nil {
+				ws.cancel()
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			ws.cancel = cancel
 			gen := ws.generation
-			go m.indexWorkspace(ws, gen)
+			go m.indexWorkspace(ctx, ws, gen)
 		}
 		m.mu.Unlock()
 		return ws
@@ -142,10 +153,11 @@ func (m *Manager) workspaceForFile(filePath string) *workspace {
 	cfg := configFromSettings(protocol.ProjectSettings{})
 	m.nextGen++
 	gen := m.nextGen
-	ws = &workspace{Root: root, Config: cfg, State: "indexing", started: true, generation: gen}
+	ctx, cancel := context.WithCancel(context.Background())
+	ws = &workspace{Root: root, Config: cfg, State: "indexing", started: true, generation: gen, cancel: cancel}
 	m.workspaces[root] = ws
 	m.mu.Unlock()
-	go m.indexWorkspace(ws, gen)
+	go m.indexWorkspace(ctx, ws, gen)
 	return ws
 }
 

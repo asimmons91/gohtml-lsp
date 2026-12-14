@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"go/ast"
 	"go/constant"
 	"go/parser"
@@ -90,8 +91,12 @@ type packageIndexer struct {
 }
 
 func buildIndex(root string, cfg WorkspaceConfig) (*Index, error) {
+	return buildIndexContext(context.Background(), root, cfg)
+}
+
+func buildIndexContext(ctx context.Context, root string, cfg WorkspaceConfig) (*Index, error) {
 	root = filepath.Clean(root)
-	dirs, scanErr := scanCandidateDirs(root, cfg)
+	dirs, scanErr := scanCandidateDirs(ctx, root, cfg)
 	if scanErr != nil {
 		return nil, scanErr
 	}
@@ -117,12 +122,15 @@ func buildIndex(root string, cfg WorkspaceConfig) (*Index, error) {
 	mode := packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles |
 		packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedTypesSizes |
 		packages.NeedImports | packages.NeedDeps | packages.NeedEmbedFiles | packages.NeedEmbedPatterns
-	loadCfg := &packages.Config{Mode: mode, Dir: root, Env: os.Environ()}
+	loadCfg := &packages.Config{Context: ctx, Mode: mode, Dir: root, Env: os.Environ()}
 	if len(cfg.GoBuildTags) > 0 {
 		loadCfg.BuildFlags = []string{"-tags=" + strings.Join(cfg.GoBuildTags, ",")}
 	}
 	pkgs, err := packages.Load(loadCfg, patterns...)
 	if err != nil {
+		if ctx.Err() != nil {
+			return idx, nil
+		}
 		idx.LoadErrors = append(idx.LoadErrors, "go/packages load: "+err.Error())
 		return idx, nil
 	}
@@ -147,9 +155,12 @@ func buildIndex(root string, cfg WorkspaceConfig) (*Index, error) {
 	return idx, nil
 }
 
-func scanCandidateDirs(root string, cfg WorkspaceConfig) ([]string, error) {
+func scanCandidateDirs(ctx context.Context, root string, cfg WorkspaceConfig) ([]string, error) {
 	candidates := map[string]bool{}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
+		if ctx.Err() != nil {
+			return fs.SkipAll
+		}
 		if walkErr != nil {
 			if d != nil && d.IsDir() {
 				return filepath.SkipDir

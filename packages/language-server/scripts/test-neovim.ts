@@ -51,7 +51,16 @@ func main() {
   return dir;
 }
 
+function makeTempNoHtmlProject(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gohtml-phase1-nohtml-'));
+  fs.writeFileSync(path.join(dir, 'go.mod'), 'module example.com/phase1nohtml\n\ngo 1.25.0\n');
+  fs.writeFileSync(path.join(dir, '.gohtml-lsp.json'), JSON.stringify({ templateExtensions: ['.gotmpl'] }));
+  fs.writeFileSync(path.join(dir, 'page.html'), '<p>{{.User.}}</p>\n');
+  return dir;
+}
+
 const htmlProjectDir = makeTempHtmlProject();
+const noHtmlProjectDir = makeTempNoHtmlProject();
 const resultDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gohtml-phase1-result-'));
 const resultFile = path.join(resultDir, 'result.json');
 
@@ -66,6 +75,7 @@ function run(): Promise<{ code: number | null; stdout: string; stderr: string }>
         GOHTML_HELPER_BIN: helperBin,
         GOHTML_FIXTURE_DIR: fixtureDir,
         GOHTML_HTML_PROJECT_DIR: htmlProjectDir,
+        GOHTML_NO_HTML_PROJECT_DIR: noHtmlProjectDir,
         GOHTML_RUNTIME: nvimRuntime,
         GOHTML_RESULT_FILE: resultFile,
       },
@@ -119,6 +129,7 @@ try {
   }
 } finally {
   fs.rmSync(htmlProjectDir, { recursive: true, force: true });
+  fs.rmSync(noHtmlProjectDir, { recursive: true, force: true });
   fs.rmSync(resultDir, { recursive: true, force: true });
 }
 if (failed) process.exit(1);

@@ -20,6 +20,27 @@ local function default_cmd(opts)
   return { 'gohtml-lsp', '--stdio' }
 end
 
+local function rootAllowsHtml(root)
+  local file = io.open(root .. '/.gohtml-lsp.json', 'r')
+  if not file then return false end
+  local content = file:read('*a')
+  file:close()
+  local ok, decoded = pcall(vim.json.decode, content)
+  if not ok or type(decoded) ~= 'table' or type(decoded.templateExtensions) ~= 'table' then
+    return false
+  end
+  for _, ext in ipairs(decoded.templateExtensions) do
+    if type(ext) == 'string' then
+      local normalized = vim.trim(ext):lower()
+      if normalized ~= '' and normalized:sub(1, 1) ~= '.' then
+        normalized = '.' .. normalized
+      end
+      if normalized == '.html' then return true end
+    end
+  end
+  return false
+end
+
 -- Neovim 0.13 calls get_language_id(bufnr, filetype); older 0.11-era configs
 -- used get_language_id(client, bufnr). Support both shapes.
 local function language_id(arg1, arg2)
@@ -80,6 +101,7 @@ function M.setup(opts)
       local name = vim.api.nvim_buf_get_name(bufnr)
       root = name ~= '' and vim.fs.dirname(name) or vim.fn.getcwd()
     end
+    if ft == 'html' and not rootAllowsHtml(root) then return end
     local buf_config = vim.tbl_deep_extend('force', {}, config, { root_dir = root })
     vim.lsp.start(buf_config, { bufnr = bufnr })
   end
