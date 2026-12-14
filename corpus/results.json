@@ -1,0 +1,198 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-14T11:44:08.598Z",
+  "environment": {
+    "platform": "linux",
+    "arch": "x64",
+    "node": "v26.13.1",
+    "helperProtocol": "0.2.0",
+    "timeoutMs": 120000
+  },
+  "manifest": "corpus/manifest.json",
+  "projects": [
+    {
+      "id": "gophish",
+      "repository": "https://github.com/gophish/gophish.git",
+      "commit": "95618469799295e2c0fec980805a2dfbb818816b",
+      "license": "MIT",
+      "templateRoots": [
+        "templates"
+      ],
+      "filesScanned": 15,
+      "totalActions": 97,
+      "actionKinds": {
+        "block": 76,
+        "expression": 21
+      },
+      "expressionActions": 21,
+      "blockDotArgs": 18,
+      "dotActions": 19,
+      "diagnostics": 0,
+      "dotCompletion": {
+        "concrete": 4,
+        "dynamic": 0,
+        "unresolved": 15,
+        "unresolvedReasons": {
+          "no supported template call site": "15"
+        }
+      },
+      "completionLatencyMs": {
+        "count": 19,
+        "p50Ms": 0.2,
+        "p95Ms": 0.7,
+        "maxMs": 0.7
+      },
+      "parseLatencyMs": {
+        "count": 15,
+        "p50Ms": 0.1,
+        "p95Ms": 0.3,
+        "maxMs": 0.3
+      },
+      "indexReadyMs": 707.6,
+      "indexState": "ready",
+      "candidatePackages": 2,
+      "indexedPackages": 2,
+      "helperError": null,
+      "helperFailure": null,
+      "notes": "Phase 1 medium acceptance project. Static multi-file login/flashes set with define/template usage; dynamic page templates remain partial and must not produce false diagnostics."
+    },
+    {
+      "id": "golang-example-template",
+      "repository": "https://github.com/golang/example.git",
+      "commit": "7f05d217867b2af52b0a28c6d1c91df97e1b5b39",
+      "license": "BSD-3-Clause",
+      "templateRoots": [
+        "template"
+      ],
+      "filesScanned": 2,
+      "totalActions": 19,
+      "actionKinds": {
+        "block": 10,
+        "expression": 8,
+        "comment": 1
+      },
+      "expressionActions": 8,
+      "blockDotArgs": 3,
+      "dotActions": 8,
+      "diagnostics": 0,
+      "dotCompletion": {
+        "concrete": 8,
+        "dynamic": 0,
+        "unresolved": 0,
+        "unresolvedReasons": {}
+      },
+      "completionLatencyMs": {
+        "count": 8,
+        "p50Ms": 0.2,
+        "p95Ms": 0.5,
+        "maxMs": 0.5
+      },
+      "parseLatencyMs": {
+        "count": 2,
+        "p50Ms": 0.2,
+        "p95Ms": 0.4,
+        "maxMs": 0.4
+      },
+      "indexReadyMs": 560.7,
+      "indexState": "ready",
+      "candidatePackages": 2,
+      "indexedPackages": 1,
+      "helperError": "-: main module (golang.org/x/example) does not contain package golang.org/x/example/outyet",
+      "helperFailure": null,
+      "notes": "Small official Go example. Uses block/define inheritance across index.tmpl and image.tmpl; both files use a static ParseFiles call site."
+    },
+    {
+      "id": "kirsle-go-website-template",
+      "repository": "https://github.com/kirsle/go-website-template.git",
+      "commit": "199727fd20e818d5df70c8862c2160ea6903b8ec",
+      "license": "MIT",
+      "templateRoots": [
+        "web/templates"
+      ],
+      "filesScanned": 17,
+      "totalActions": 232,
+      "actionKinds": {
+        "block": 152,
+        "expression": 80
+      },
+      "expressionActions": 80,
+      "blockDotArgs": 48,
+      "dotActions": 64,
+      "diagnostics": 0,
+      "dotCompletion": {
+        "concrete": 0,
+        "dynamic": 0,
+        "unresolved": 64,
+        "unresolvedReasons": {
+          "no supported template call site": "62",
+          "unsupported identifier prefix": "2"
+        }
+      },
+      "completionLatencyMs": {
+        "count": 64,
+        "p50Ms": 0.1,
+        "p95Ms": 0.3,
+        "maxMs": 0.3
+      },
+      "parseLatencyMs": {
+        "count": 17,
+        "p50Ms": 0.1,
+        "p95Ms": 0.6,
+        "maxMs": 0.6
+      },
+      "indexReadyMs": 617.6,
+      "indexState": "ready",
+      "candidatePackages": 3,
+      "indexedPackages": 3,
+      "helperError": null,
+      "helperFailure": null,
+      "notes": "Small full web application with base.html layouts, account/admin/email templates, define/template/range/if usage. Template paths are dynamic, so call-site discovery is expected to be incomplete here."
+    },
+    {
+      "id": "oauth2-proxy-pagewriter",
+      "repository": "https://github.com/oauth2-proxy/oauth2-proxy.git",
+      "commit": "b5f2ba9ef4e590d28caa256255647e1d438b49aa",
+      "license": "MIT",
+      "templateRoots": [
+        "pkg/app/pagewriter"
+      ],
+      "filesScanned": 2,
+      "totalActions": 56,
+      "actionKinds": {
+        "block": 31,
+        "expression": 25
+      },
+      "expressionActions": 25,
+      "blockDotArgs": 15,
+      "dotActions": 25,
+      "diagnostics": 0,
+      "dotCompletion": {
+        "concrete": 0,
+        "dynamic": 0,
+        "unresolved": 25,
+        "unresolvedReasons": {
+          "no supported template call site": "25"
+        }
+      },
+      "completionLatencyMs": {
+        "count": 25,
+        "p50Ms": 0.1,
+        "p95Ms": 0.4,
+        "maxMs": 0.6
+      },
+      "parseLatencyMs": {
+        "count": 2,
+        "p50Ms": 0.2,
+        "p95Ms": 0.4,
+        "maxMs": 0.4
+      },
+      "indexReadyMs": 618.7,
+      "indexState": "ready",
+      "candidatePackages": 2,
+      "indexedPackages": 2,
+      "helperError": null,
+      "helperFailure": null,
+      "notes": "Real service with embedded default HTML templates (sign_in.html, error.html), CSS, and structured template data. Parsed from embedded strings/runtime paths rather than static ParseFiles calls."
+    }
+  ]
+}

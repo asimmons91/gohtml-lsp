@@ -1,6 +1,6 @@
 # Phase 1 Requirements — v0.1 Developer Preview
 
-- **Status:** Draft for review
+- **Status:** Implemented — v0.1 local developer preview; evidence in [Phase 1 Report](phase-1-report.md)
 - **Date:** 2026-12-14
 - **Parent roadmap:** [High-Level Roadmap to V1](roadmap.md)
 - **Gate 0 baseline:** [Phase 0 Report](phase-0-report.md)

@@ -1,26 +1,26 @@
 # AGENTS.md
 
-gohtml-lsp is a planned editor-agnostic LSP for Go `html/template`, covering template actions plus embedded HTML/CSS/JS. The repository is **pre-V1**: docs plus a throwaway Phase 0 spike at `spike/phase0/`. There are no production packages, release tooling, or CI yet.
+gohtml-lsp is an editor-agnostic LSP for Go `html/template`, covering template actions plus embedded HTML/CSS/JS. The repository is **pre-V1**: Phase 0 and Phase 1 are implemented; Phase 2 (V1 feature complete) has not started.
 
 ## Read first
 
 - `docs/roadmap.md` — current scope, decisions, phases, and gates.
-- `docs/phase-0-requirements.md` — Phase 0 requirements and Gate 0 criteria.
-- `docs/phase-0-report.md` — Gate 0 evidence, corpus results, and conditional-pass follow-ups.
-- `docs/phase-1-requirements.md` — Phase 1 v0.1 developer-preview requirements and exit gate.
+- `docs/phase-1-requirements.md` — v0.1 requirements and exit gate.
+- `docs/phase-1-report.md` — v0.1 implementation evidence, deviations, corpus measurements, and known limitations.
+- `docs/phase-0-report.md` — Gate 0 evidence and conditional-pass follow-ups.
 - `docs/adr/` — ADR-001 (runtime contract) and accepted ADR-002 (project-aware inline JS/TS contract).
-- `spike/phase0/README.md` — spike layout, commands, and limitations.
+- `packages/language-server/README.md` — server CLI, local pack, and Neovim setup.
 - `reports/Go HTML template LSP architecture.md` — model B+ rationale.
-- `research_notes/Go HTML template LSP architecture/` — raw evidence, not decisions. It contains earlier/superseded recommendations (for example model E); if it conflicts with `docs/`, follow `docs/`.
+- `research_notes/Go HTML template LSP architecture/` — raw evidence, not decisions. It contains superseded recommendations (for example model E); if it conflicts with `docs/`, follow `docs/`.
 
 ## Current state and commands
 
-- `mise.toml` at the repo root pins Node 26.13.1 and Go 1.27.4. Use `mise install` before running the spike.
-- From `spike/phase0/`: `npm ci`, then `npm run test:all` (typecheck + Go tests + TS/LSP tests + headless Neovim).
-- Build the native helper with `npm run build:helper`; output is `gohelper/bin/gohtml-go-helper` and is gitignored.
-- Corpus checkouts live under `spike/phase0/.corpus/` and are gitignored. Fetch/measure with `npm run corpus:fetch` and `npm run corpus:scan`; never modify corpus checkouts. Results are written to `spike/phase0/corpus/results.json`.
-- The spike server runs over stdio: `node --import tsx src/server/main.ts --stdio` from `spike/phase0/`.
-- Phase 1 requirements are drafted, but the production workspace/packages described in `docs/phase-1-requirements.md` do not exist yet; only the spike commands above are real.
+- `mise.toml` pins Node 26.13.1 and Go 1.27.4. Run `mise install`, then `npm ci` at the repository root.
+- Production workspace: `packages/protocol`, `packages/language-server`, `packages/nvim`, and root `gohelper/`. `spike/phase0/` is historical reference only; production code must not import it.
+- Root commands: `npm run build` (protocol + helper + bundled server JS), `npm run typecheck`, `npm run test:go`, `npm test` (TS unit/LSP/acceptance), `npm run test:neovim`, `npm run test:all`, `npm run test:pack` (build local tarball, install it in a temp dir, verify packaged helper + semantic completion).
+- `npm run pack:preview` builds `dist/gohtml-language-server-0.1.0.tgz` with compiled JS and the host's helper binary. The installed CLI is `gohtml-lsp --stdio [--config path]`.
+- Corpus checkouts live under `.corpus/` and are gitignored. `npm run corpus:fetch` then `npm run corpus:scan`; results go to `corpus/results.json`. Never modify corpus checkouts. `gophish` is the Phase 1 acceptance target.
+- Neovim plugin lives in `packages/nvim`; setup via `require('gohtml').setup({...})`; health check is `:checkhealth gohtml_lsp`.
 
 ## Locked architecture (do not relitigate without an explicit user decision)
 
@@ -31,18 +31,25 @@ gohtml-lsp is a planned editor-agnostic LSP for Go `html/template`, covering tem
 - Never execute Go templates in tests, analyzers, or escaping checks.
 - Use npm only for Node packages (no pnpm/Yarn/Bun); TypeScript must stay `<7` because Volar 2.x requires it.
 
-## Phase 0 guardrails
+## Implementation guardrails
 
-- Phase 0 is a throwaway spike; keep ADRs, fixtures, tests, measurements, and lessons, not production code. Gate 0 received a **conditional pass**; Phase 1 may start only with the recorded entry risks, and spike code must not be imported by production packages.
-- **Project-aware TypeScript is accepted** (ADR-002). Per-script TypeScript remains the recorded fallback if a hard blocker appears.
-- Go helper scope is tolerant action spans + JSON-RPC + real `go/packages`/`go/types` dot lookup. No template graph, FuncMaps, escaping analyzer, formatter, or dynamic call-site discovery yet.
-- Volar fallback to a custom virtual-document layer only on a hard blocker defined in `docs/phase-0-requirements.md`; awkward APIs, debugging cost, or unoptimized latency do not trigger it. Do not patch Volar upstream.
-- Correctness/mapping invariants are pass/fail; coverage, latency, and memory are advisory baselines. Record corpus evidence rather than guessing. The V1 dot-type target is **80%** for direct dot actions in projects with a supported static call site.
-- Large-module first-completion load is a **Phase 1 entry blocker**; do not treat the ~29 s corpus case as acceptable default UX. Source-map unsafe-edit validation/fuzzing is also Phase 1 work.
-- `.gotmpl` and `.gohtml` are the Phase 0 file types. `.html` remains opt-in/Phase 1 scope.
+- **Protocol types are generated:** edit `packages/protocol/protocol.json` and run `npm run generate:protocol`; never hand-edit `packages/protocol/src/index.ts` or `gohelper/internal/protocol/types.go`. `check:protocol` runs in `pretest`.
+- **Scoped loading + fast degrade:** the helper does a cheap Go AST candidate scan and lazily type-loads candidate packages in a background goroutine. Do not reintroduce blocking `go/packages.Load` on LSP requests; keep generation checks so stale index results cannot overwrite a newer config.
+- **Routing/ownership:** inside template actions only the helper answers; embedded HTML/CSS/TS services own everything outside actions. Embedded Volar mappings have `format: false` so only the root template formatter runs; keep it that way.
+- **Source-map safety:** placeholder mappings stay disabled; formatting/code actions must preserve action bodies byte-for-byte via `sourceMap.ts` validation; do not bypass `actionsPreserved`.
+- **File types/config:** `.gotmpl`, `.gohtml`, `.tmpl` are defaults; `.html` requires both an explicit `.gohtml-lsp.json` `templateExtensions` entry and the plugin `html = true` opt-in. `.html` is never auto-enabled. Config precedence is CLI > `initializationOptions` > project file > `workspace/configuration` > defaults.
+- **TypeScript:** project-aware TS is accepted (ADR-002). Missing `tsconfig.json` gets synthesized defaults through the virtual tsconfig wrapper in `server/tsconfig.ts`; config `tsconfig` overrides are object/string. Keep this path working for no-tsconfig projects.
+- **Formatting is opt-in:** `format.enabled` defaults false and the plugin never installs format-on-save. The formatter is conservative; Prettier only runs on action-free CSS/JS blocks and must degrade cleanly when missing.
+- **Phase 1 deviations are documented** in `docs/phase-1-report.md` (always-advertised formatting capability, watcher coverage, single-file mode, no `gotype:` comments, conservative formatter). Update that report if behavior changes.
+
+## Git and PR workflow
+
+- Use Conventional Commits for commit messages: `<type>[optional scope]: <summary>` (for example `feat(server): add template navigation`, `fix(helper): bound workspace fallback`, `docs: update Phase 1 report`). Keep commits focused and write the summary in the imperative mood.
+- Name branches with a matching conventional type prefix and lowercase kebab-case, for example `feat/phase-2-discovery`, `fix/helper-timeout`, `refactor/scoped-index`, or `docs/config-guide`. Do not use bare phase names for new branches.
+- After opening a pull request, run the `@code-review` skill (`.opencode/skills/code-review/SKILL.md`) against the PR. Post each actionable finding as a comment on that PR (inline on the affected file/line when possible), not only in chat. When a finding is fixed, rerun the documented checks, push the fix, reply on that finding's comment/conversation with the fix and commit reference, and mark the conversation resolved. Update the PR description/comments so they reflect the final state.
 
 ## Documentation conventions
 
 - This is a solo side project. Roadmap and planning docs are gate-driven: do not add engineering-week/duration estimates, owners, lane leads, staffing, or team/calendar commitments.
-- When a decision or evidence changes, update `docs/roadmap.md`, `docs/phase-0-requirements.md`, `docs/phase-0-report.md`, and the relevant ADR together so they do not contradict each other.
-- Gate 0 artifacts belong at `docs/adr/0001-runtime-contract.md`, `docs/adr/0002-inline-js-contract.md`, and `docs/phase-0-report.md`.
+- When behavior or decisions change, update `docs/roadmap.md`, the relevant phase requirements/report, and the relevant ADR together so they do not contradict each other.
+- Gate artifacts: `docs/adr/0001-runtime-contract.md`, `docs/adr/0002-inline-js-contract.md`, `docs/phase-0-report.md`, `docs/phase-1-report.md`.

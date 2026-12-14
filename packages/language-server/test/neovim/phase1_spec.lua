@@ -1,0 +1,392 @@
+-- Headless Neovim Phase 1 integration test.
+-- Run through packages/language-server/scripts/test-neovim.ts.
+
+local function fail(msg)
+  io.stderr:write('NEOVIM_PHASE1_FAIL: ' .. tostring(msg) .. '\n')
+  vim.cmd('cquit')
+end
+
+local function assert_true(cond, msg)
+  if not cond then fail(msg) end
+end
+
+local function assert_contains(list, value, msg)
+  for _, item in ipairs(list) do
+    if item == value then return end
+  end
+  local sample = {}
+  for i = 1, math.min(#list, 12) do sample[i] = list[i] end
+  fail((msg or 'missing value') .. ': ' .. tostring(value) .. ' in [' .. table.concat(sample, ', ') .. (#list > 12 and ', ...' or '') .. ']')
+end
+
+local node = vim.env.GOHTML_NODE
+local server_entry = vim.env.GOHTML_SERVER_ENTRY
+local helper_bin = vim.env.GOHTML_HELPER_BIN
+local fixture_dir = vim.env.GOHTML_FIXTURE_DIR
+local html_project_dir = vim.env.GOHTML_HTML_PROJECT_DIR
+local no_html_project_dir = vim.env.GOHTML_NO_HTML_PROJECT_DIR
+local nvim_runtime = vim.env.GOHTML_RUNTIME
+local result_file = vim.env.GOHTML_RESULT_FILE
+for name, value in pairs({
+  GOHTML_NODE = node, GOHTML_SERVER_ENTRY = server_entry, GOHTML_HELPER_BIN = helper_bin,
+  GOHTML_FIXTURE_DIR = fixture_dir, GOHTML_HTML_PROJECT_DIR = html_project_dir,
+  GOHTML_NO_HTML_PROJECT_DIR = no_html_project_dir,
+  GOHTML_RUNTIME = nvim_runtime, GOHTML_RESULT_FILE = result_file,
+}) do
+  if not value then fail('missing environment variable ' .. name) end
+end
+
+vim.o.hidden = true
+vim.o.swapfile = false
+vim.opt.runtimepath:prepend(nvim_runtime)
+vim.cmd('filetype on')
+
+local attached_buffers = {}
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    attached_buffers[args.buf] = true
+  end,
+})
+
+local gohtml = require('gohtml')
+gohtml.setup({
+  cmd = { node, server_entry, '--stdio' },
+  helper_path = helper_bin,
+  html = true,
+  init_options = {},
+})
+
+local function clients_for(bufnr)
+  return vim.lsp.get_clients({ bufnr = bufnr })
+end
+
+local function gohtml_client(bufnr)
+  local clients = clients_for(bufnr)
+  assert_true(#clients == 1, 'expected exactly one LSP client on buffer ' .. bufnr .. ', got ' .. #clients)
+  local c = clients[1]
+  assert_true(c.name == 'gohtml_lsp', 'unexpected client name: ' .. tostring(c.name))
+  assert_true(c.initialized == true, 'client not initialized')
+  return c
+end
+
+local function open_file(path, expected_ft)
+  vim.cmd('edit ' .. vim.fn.fnameescape(path))
+  local bufnr = vim.api.nvim_get_current_buf()
+  assert_true(vim.bo[bufnr].filetype == expected_ft, 'expected filetype ' .. expected_ft .. ' for ' .. path .. ', got ' .. tostring(vim.bo[bufnr].filetype))
+  local ok = vim.wait(20000, function()
+    local clients = clients_for(bufnr)
+    return #clients == 1 and clients[1].name == 'gohtml_lsp' and clients[1].initialized == true
+  end, 50)
+  if not ok then fail('client did not attach/initialize for ' .. path .. ' ft=' .. tostring(vim.bo[bufnr].filetype)) end
+  return bufnr
+end
+
+local function locate(bufnr, needle, extra, last)
+  local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+  local indices = {}
+  if last then
+    for li = #lines, 1, -1 do indices[#indices + 1] = li end
+  else
+    for li = 1, #lines do indices[#indices + 1] = li end
+  end
+  for _, li in ipairs(indices) do
+    local line = lines[li]
+    local s = string.find(line, needle, 1, true)
+    if s then
+      local byte_col = (s - 1) + (extra or #needle)
+      return li - 1, byte_col, line
+    end
+  end
+  fail('needle not found: ' .. needle)
+end
+
+local function make_position_params(bufnr, line0, byte_col)
+  local line = vim.api.nvim_buf_get_lines(bufnr, line0, line0 + 1, false)[1] or ''
+  if byte_col > #line then byte_col = #line end
+  return {
+    textDocument = { uri = vim.uri.from_buf(bufnr) },
+    position = { line = line0, character = vim.str_utfindex(line, 'utf-16', byte_col) },
+  }
+end
+
+local function request_lsp(bufnr, method, params, timeout)
+  local response = vim.lsp.buf_request_sync(bufnr, method, params, timeout or 30000)
+  assert_true(response ~= nil, method .. ' request timed out')
+  local result, err
+  for cid, resp in pairs(response) do
+    assert_true(cid ~= nil, 'missing client id')
+    if resp.err then err = resp.err end
+    result = resp.result
+  end
+  if err then fail(method .. ' error: ' .. vim.inspect(err)) end
+  return result
+end
+
+local function completion_items_at(bufnr, line0, byte_col)
+  local params = make_position_params(bufnr, line0, byte_col)
+  local result = request_lsp(bufnr, 'textDocument/completion', params)
+  local items = {}
+  if type(result) == 'table' then
+    if result.items then
+      items = result.items
+    else
+      items = result
+    end
+  end
+  local labels = {}
+  for _, item in ipairs(items) do labels[#labels + 1] = item.label end
+  return items, labels, params
+end
+
+local function completion_at_needle(bufnr, needle, extra, last)
+  local line0, byte_col, line = locate(bufnr, needle, extra, last)
+  local items, labels, params = completion_items_at(bufnr, line0, byte_col)
+  return items, labels, params, line0, byte_col, line
+end
+
+local function wait_completion(bufnr, needle, extra, wanted, last)
+  local items, labels, params, line0, byte_col, line
+  local ok = vim.wait(20000, function()
+    items, labels, params, line0, byte_col, line = completion_at_needle(bufnr, needle, extra, last)
+    for _, label in ipairs(labels) do
+      if label == wanted then return true end
+    end
+    return false
+  end, 150)
+  if not ok then
+    assert_contains(labels or {}, wanted, 'completion missing ' .. tostring(wanted))
+  end
+  return items, labels, params, line0, byte_col, line
+end
+
+local function hover_text(result)
+  if not result or not result.contents then return '' end
+  local c = result.contents
+  if type(c) == 'string' then return c end
+  if type(c) == 'table' and c.value then return c.value end
+  if type(c) == 'table' then
+    local parts = {}
+    for _, v in ipairs(c) do parts[#parts + 1] = type(v) == 'string' and v or v.value or '' end
+    return table.concat(parts, '\n')
+  end
+  return ''
+end
+
+local function location_uri(loc)
+  return loc.targetUri or loc.uri or (loc.target and loc.target.uri)
+end
+
+local function diagnostic_wait(bufnr, predicate, timeout)
+  local ok = vim.wait(timeout or 15000, function()
+    return predicate(vim.diagnostic.get(bufnr))
+  end, 60)
+  return ok, vim.diagnostic.get(bufnr)
+end
+
+local function main()
+  -- 1. Filetypes, attachment, UTF-16 and action completion on main fixture.
+  local page_path = fixture_dir .. '/page.gotmpl'
+  local page_buf = open_file(page_path, 'gotmpl')
+  local main_client = gohtml_client(page_buf)
+  assert_true(main_client.offset_encoding == 'utf-16', 'offset_encoding=' .. tostring(main_client.offset_encoding))
+  assert_true(attached_buffers[page_buf] == true, 'LspAttach did not fire for page.gotmpl')
+
+  local summary = { encoding = main_client.offset_encoding, filetypes = {}, clients = {} }
+
+  local action_items, action_labels, action_params, action_line, action_col, action_text =
+    wait_completion(page_buf, '.User.}}', #'.User.', 'Email')
+  assert_contains(action_labels, 'Name', 'action completion missing Name')
+  assert_contains(action_labels, 'Role', 'action completion missing Role')
+  local expected_utf16 = vim.str_utfindex(action_text, 'utf-16', action_col)
+  assert_true(action_params.position.character == expected_utf16,
+    'request character ' .. tostring(action_params.position.character) .. ' != utf-16 ' .. tostring(expected_utf16))
+  summary.action = action_labels
+  summary.action_utf16_character = action_params.position.character
+
+  -- 2. CSS, TypeScript/on* handler completion.
+  local css_lines = vim.api.nvim_buf_get_lines(page_buf, 0, -1, false)
+  local style_line
+  for li, line in ipairs(css_lines) do
+    if string.find(line, '.card {', 1, true) then style_line = li - 1 end
+  end
+  assert_true(style_line ~= nil, '.card style rule not found')
+  -- The blank line inside .card is two lines below the selector line.
+  local css_items2, css_labels2
+  local css_ok = vim.wait(20000, function()
+    css_items2, css_labels2 = completion_items_at(page_buf, style_line + 2, 0)
+    for _, label in ipairs(css_labels2) do
+      if label == 'color' then return true end
+    end
+    return false
+  end, 150)
+  assert_contains(css_labels2 or {}, 'color', 'CSS blank-line completion missing color')
+  assert_contains(css_labels2 or {}, 'display', 'CSS completion missing display')
+  summary.css = { 'color', 'display', count = #css_items2 }
+
+  local _, web_labels = wait_completion(page_buf, 'const role = web.', nil, 'formatRole')
+  assert_contains(web_labels, 'ROLES', 'TS completion missing ROLES')
+  local _, script_console = wait_completion(page_buf, 'console.', nil, 'log', true)
+  assert_contains(script_console, 'log', 'TS completion missing console.log in script')
+  local _, handler_console = wait_completion(page_buf, 'console.', nil, 'log', false)
+  assert_contains(handler_console, 'log', 'TS completion missing console.log in on* handler')
+  summary.ts = { web = web_labels, script_console = script_console, handler_console = handler_console }
+
+  -- 3. Hover and definition: FuncMap function, template name, template variable, dot field.
+  local upper_line, upper_col = locate(page_buf, '{{upper .User.Name}}', #'{{upper')
+  local upper_hover = request_lsp(page_buf, 'textDocument/hover', make_position_params(page_buf, upper_line, upper_col))
+  assert_true(hover_text(upper_hover):find('upper', 1, true) ~= nil, 'hover for upper failed: ' .. vim.inspect(upper_hover))
+  local upper_def = request_lsp(page_buf, 'textDocument/definition', make_position_params(page_buf, upper_line, upper_col))
+  assert_true(type(upper_def) == 'table' and #upper_def > 0, 'definition for upper missing')
+  assert_true(tostring(location_uri(upper_def[1])):find('strings.go', 1, true) ~= nil, 'upper definition should resolve to strings.go')
+
+  local card_line, card_col = locate(page_buf, '{{template "card" .}}', #'{{template "card')
+  local card_def = request_lsp(page_buf, 'textDocument/definition', make_position_params(page_buf, card_line, card_col))
+  assert_true(type(card_def) == 'table' and #card_def > 0, 'definition for card missing')
+  assert_true(tostring(location_uri(card_def[1])):find('partials.gotmpl', 1, true) ~= nil, 'card definition should resolve to partials.gotmpl')
+
+  local role_line, role_col = locate(page_buf, 'Role: {{$role}}', #'Role: {{$role')
+  local role_hover = request_lsp(page_buf, 'textDocument/hover', make_position_params(page_buf, role_line, role_col))
+  assert_true(hover_text(role_hover):find('$role', 1, true) ~= nil, 'hover for $role failed: ' .. vim.inspect(role_hover))
+  local role_def = request_lsp(page_buf, 'textDocument/definition', make_position_params(page_buf, role_line, role_col))
+  assert_true(type(role_def) == 'table' and #role_def > 0, 'definition for $role missing')
+
+  local field_extra = #'{{.User.' + 2
+  local field_line, field_col = locate(page_buf, '{{.User.Name}}', field_extra)
+  local field_hover = request_lsp(page_buf, 'textDocument/hover', make_position_params(page_buf, field_line, field_col))
+  assert_true(hover_text(field_hover):find('field `Name`', 1, true) ~= nil, 'hover for .User.Name failed')
+  summary.navigation = { upper = true, card = true, role = true, field = true }
+
+  -- 4. Other supported extensions and HTML boundary.
+  local gohtml_buf = open_file(fixture_dir .. '/page.gohtml', 'gotmpl')
+  local _, gohtml_labels = wait_completion(gohtml_buf, '.User.}}', #'.User.', 'Email')
+  summary.gohtml = gohtml_labels
+  local tmpl_buf = open_file(fixture_dir .. '/extra.tmpl', 'gotmpl')
+  local _, tmpl_labels = wait_completion(tmpl_buf, '.User.}}', #'.User.', 'Email')
+  summary.tmpl = tmpl_labels
+  local probe_buf = open_file(fixture_dir .. '/html-probe.gotmpl', 'gotmpl')
+  local _, tag_labels = wait_completion(probe_buf, '<di', nil, 'div')
+  summary.html = { div = true }
+
+  -- 5. Clean fixture has no diagnostics.
+  local clean_buf = open_file(fixture_dir .. '/clean.gotmpl', 'gotmpl')
+  vim.wait(1200, function() return false end, 50)
+  local clean_diags = vim.diagnostic.get(clean_buf)
+  assert_true(#clean_diags == 0, 'clean.gotmpl produced diagnostics: ' .. vim.inspect(clean_diags))
+
+  -- 6. Apply completion edit and verify incremental didChange keeps TS working.
+  local email_item
+  for _, item in ipairs(action_items) do
+    if item.label == 'Email' then email_item = item end
+  end
+  assert_true(email_item ~= nil and email_item.textEdit ~= nil, 'Email item/textEdit missing')
+  vim.lsp.util.apply_text_edits({ email_item.textEdit }, page_buf, main_client.offset_encoding)
+  vim.wait(300, function() return false end, 20)
+  local updated_lines = vim.api.nvim_buf_get_lines(page_buf, 0, -1, false)
+  local applied = false
+  for _, line in ipairs(updated_lines) do
+    if string.find(line, '{{.User.Email}}', 1, true) then applied = true end
+  end
+  assert_true(applied, 'completion edit did not produce {{.User.Email}}')
+  summary.applied_edit_line = updated_lines[action_line + 1]
+  local _, after_edit_web = wait_completion(page_buf, 'const role = web.', nil, 'formatRole')
+  assert_contains(after_edit_web, 'formatRole', 'TS completion failed after incremental didChange')
+  summary.after_edit_ts = after_edit_web
+
+  -- 7. .html opt-in project (config + plugin html=true), undefined diagnostics, formatting.
+  local html_page = open_file(html_project_dir .. '/page.html', 'html')
+  local _, html_labels = wait_completion(html_page, '.User.}}', #'.User.', 'Email')
+  assert_contains(html_labels, 'Name', '.html action completion missing Name')
+  summary.html_project = html_labels
+
+  -- html=true alone must not attach .html buffers unless project config opts in.
+  vim.cmd('edit ' .. vim.fn.fnameescape(no_html_project_dir .. '/page.html'))
+  local no_html_buf = vim.api.nvim_get_current_buf()
+  assert_true(vim.bo[no_html_buf].filetype == 'html', 'expected html filetype for no-opt-in buffer')
+  vim.wait(800, function() return false end, 50)
+  assert_true(#clients_for(no_html_buf) == 0, 'html=true attached .html without project config opt-in')
+  summary.no_html_attach = true
+
+  local bad_buf = open_file(html_project_dir .. '/bad.gotmpl', 'gotmpl')
+  local ok, bad_diags = diagnostic_wait(bad_buf, function(diags)
+    for _, d in ipairs(diags) do
+      if d.code == 'template/undefined' then return true end
+    end
+    return false
+  end, 15000)
+  assert_true(ok, 'bad.gotmpl missing undefined template diagnostic: ' .. vim.inspect(bad_diags))
+  local undefined_sev
+  for _, d in ipairs(bad_diags) do
+    if d.code == 'template/undefined' then undefined_sev = d.severity end
+  end
+  assert_true(undefined_sev == vim.diagnostic.severity.ERROR, 'undefined template severity should be ERROR from config')
+  summary.undefined_diag = { count = #bad_diags, severity = undefined_sev }
+
+  local format_buf = open_file(html_project_dir .. '/format.gotmpl', 'gotmpl')
+  local before_lines = vim.api.nvim_buf_get_lines(format_buf, 0, -1, false)
+  assert_true(before_lines[2] == '<p>{{.Title}}</p>', 'unexpected format fixture start: ' .. vim.inspect(before_lines))
+  vim.cmd('GohtmlFormat')
+  local formatted_ok = vim.wait(5000, function()
+    local ls = vim.api.nvim_buf_get_lines(format_buf, 0, -1, false)
+    return ls[2] == '  <p>{{.Title}}</p>'
+  end, 50)
+  assert_true(formatted_ok, 'GohtmlFormat did not indent template: ' .. vim.inspect(vim.api.nvim_buf_get_lines(format_buf, 0, -1, false)))
+  summary.formatted = vim.api.nvim_buf_get_lines(format_buf, 0, -1, false)
+
+  -- 8. One client per buffer and no gopls anywhere.
+  for _, entry in ipairs({
+    { 'page', page_buf }, { 'gohtml', gohtml_buf }, { 'tmpl', tmpl_buf }, { 'probe', probe_buf },
+    { 'clean', clean_buf }, { 'html_page', html_page }, { 'bad', bad_buf }, { 'format', format_buf },
+  }) do
+    local bufnr = entry[2]
+    local clients = clients_for(bufnr)
+    assert_true(#clients == 1 and clients[1].name == 'gohtml_lsp', 'expected one gohtml_lsp client on ' .. entry[1])
+    summary.clients[entry[1]] = { clients[1].name }
+  end
+  summary.filetypes = {
+    gotmpl = vim.bo[page_buf].filetype,
+    gohtml = vim.bo[gohtml_buf].filetype,
+    tmpl = vim.bo[tmpl_buf].filetype,
+    html = vim.bo[html_page].filetype,
+  }
+
+  -- 9. Health: healthy project, missing helper, missing tsconfig, invalid config.
+  vim.api.nvim_set_current_buf(page_buf)
+  local health = require('gohtml_lsp.health')
+  local healthy = health.run({})
+  local function find_item(items, level, substr)
+    for _, it in ipairs(items) do
+      if it.level == level and it.msg:find(substr, 1, true) then return it end
+    end
+    return nil
+  end
+  assert_true(find_item(healthy, 'ok', 'Go helper handshake succeeded') ~= nil, 'health: helper handshake not OK: ' .. vim.inspect(healthy))
+  assert_true(find_item(healthy, 'ok', 'No gopls-on-template conflict') ~= nil, 'health: gopls check not OK')
+  assert_true(find_item(healthy, 'error', '') == nil, 'health: unexpected error on healthy project: ' .. vim.inspect(healthy))
+  summary.health = healthy
+
+  local missing = health.run({ helper_path = '/nonexistent/gohtml-go-helper', root_dir = html_project_dir })
+  assert_true(find_item(missing, 'error', 'Go helper') ~= nil, 'health: missing helper not reported as ERROR')
+  assert_true(find_item(missing, 'warn', 'No tsconfig.json') ~= nil, 'health: missing tsconfig not reported as WARN')
+
+  local bad_root = vim.fn.tempname()
+  vim.fn.mkdir(bad_root, 'p')
+  vim.fn.writefile({ '{ not valid json' }, bad_root .. '/.gohtml-lsp.json')
+  local invalid = health.run({ root_dir = bad_root })
+  assert_true(find_item(invalid, 'error', 'Project config is invalid') ~= nil, 'health: invalid config not reported as ERROR')
+  vim.fn.delete(bad_root, 'rf')
+
+  -- Standard :checkhealth command should run and load the health check.
+  local check_ok, check_err = pcall(vim.cmd, 'checkhealth gohtml_lsp')
+  assert_true(check_ok, 'checkhealth command failed: ' .. tostring(check_err))
+  vim.wait(500, function() return false end, 20)
+  local health_lines = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\n')
+  assert_true(health_lines:find('Go helper handshake succeeded', 1, true) ~= nil, ':checkhealth gohtml_lsp output did not include helper check')
+  summary.checkhealth = true
+
+  vim.fn.writefile({ vim.json.encode(summary) }, result_file)
+  print('NEOVIM_PHASE1_TEST_OK ' .. vim.json.encode(summary))
+  vim.cmd('qa!')
+end
+
+local ok, err = xpcall(main, debug.traceback)
+if not ok then fail(err) end

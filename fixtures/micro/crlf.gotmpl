@@ -1,0 +1,16 @@
+<!doctype html>
+<html>
+<head>
+  <style>
+    .card { color: {{.Color}}; }
+  </style>
+</head>
+<body>
+  <p class="card {{if .Active}}active{{end}}">😀 {{.User.Name}}</p>
+  <script type="module">
+    const user = {{.User}};
+    const name = "{{.Name}}";
+    console.log(user, name);
+  </script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{{define "card"}}
+<div class="card">
+  <h2>{{upper .User.Name}}</h2>
+  <p>{{formatName .User.Name "Lovelace"}}</p>
+</div>
+{{end}}
+
+{{define "badge"}}
+<span class="badge">{{.User.Role}}</span>
+{{end}}

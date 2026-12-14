@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{.Title}}</title>
+  <style>
+    .card { color: {{.Color}}; display: block; }
+  </style>
+</head>
+<body>
+  <div class="card {{if .Active}}active{{else}}inactive{{end}}">
+    <h1>{{.User.Name}}</h1>
+    <p style="color: {{.Color}}">{{.User.Email}}</p>
+    <p only="not js" once="not js either">Non-event attributes</p>
+    <p title="{{printf "😀" .}}">Emoji action</p>
+    <ul>{{range .Items}}<li class="{{if .Done}}done{{end}}">{{.Title}}</li>{{end}}</ul>
+    <button onclick="console.log({{.User}})">Log</button>
+    <button onclick="return false">Cancel</button>
+    <script type="module">
+      import * as web from "@web/roles";
+      import { formatUser } from "./web/user";
+      const user = {{.User}};
+      const title = {{.Title}};
+      const city = "İ";
+      const label = formatUser(user);
+      const role = web.formatRole("admin");
+      console.log(label, role, title.length, city);
+    </script>
+  </div>
+</body>
+</html>
