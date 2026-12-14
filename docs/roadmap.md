@@ -9,7 +9,7 @@
 
 ## 1. Purpose
 
-This document turns the model B+ architecture report into a phased V1 plan for a solo side project. It records the decisions already made, the one product decision deferred to Phase 0 (the inline JavaScript/TypeScript contract), the provisional defaults for non-blocking choices, and the gates that must be passed before V1 is released.
+This document turns the model B+ architecture report into a phased V1 plan for a solo side project. It records the decisions already made, including the inline JavaScript/TypeScript contract accepted at Gate 0, the provisional defaults for non-blocking choices, and the gates that must be passed before V1 is released.
 
 Progress is measured by working evidence at each gate, not by dates or hours. Scope is intentionally trimmed where needed so the project remains finishable.
 
@@ -28,11 +28,11 @@ Progress is measured by working evidence at each gate, not by dates or hours. Sc
 | Support matrix | **Linux, macOS, and Windows; Node LTS; Neovim 0.11+ (0.12+ for pull diagnostics); Go 1.25+ floor**, with supported Go versions pinned for the escaping fork. |
 | Working mode | **Solo side project, gate-driven.** No fixed release date. Work proceeds phase by phase, and V1 scope may be trimmed between phases if needed. |
 | Phase 0 tooling | **mise + npm.** mise pins exact Node LTS and Go versions; npm manages Node packages with a committed lockfile. Neovim 0.11+ is installed separately for headless tests. |
-| Inline JS/TS contract | **Deferred to Gate 0 (Phase 0).** V1 must deliver real JavaScript completion and type checking. Phase 0 prototypes **project-aware TypeScript first**; at Gate 0, choose the final V1 boundary between project-aware TypeScript and per-script TypeScript fallback. If project-aware TypeScript is selected, adjust V1 scope before Phase 2 scope is frozen. |
+| Inline JS/TS contract | **Project-aware TypeScript per template accepted at Gate 0** (ADR-002). V1 resolves module imports and `tsconfig` paths against the template's project context, including `<script>` and `on*` handlers and the DOM lib. Per-script TypeScript remains the documented fallback. |
 
-### 2.1 Provisional defaults (confirm at Gate 0)
+### 2.1 Provisional defaults (confirm in Phase 1)
 
-These choices are not blocking. They follow the architecture report unless changed at Gate 0.
+These choices are not blocking. They follow the architecture report unless changed during Phase 1.
 
 | Area | Provisional default |
 |---|---|
@@ -60,7 +60,7 @@ V1 is a single editor-facing server that makes a real Go `html/template` project
 | Template semantics | Cross-file template graph; set membership and overrides; FuncMap and built-in signatures; dot-type inference from execution sites; contextual-escaping and undefined template/function diagnostics. |
 | HTML | Tag/attribute/value completion and hover, nesting diagnostics, symbols, folding, formatting, links, and branch-aware suppression of false positives. |
 | CSS | Property/value/selector completion, hover, diagnostics, colors, rename, folding, and formatting for `<style>` and `style=`. |
-| JavaScript/TypeScript | Completion, hover, signature help, diagnostics/type checking, local definition/references/rename, folding, and formatting for script regions and `on*` handlers, at the boundary selected at Gate 0. |
+| JavaScript/TypeScript | Completion, hover, signature help, diagnostics/type checking, local definition/references/rename, folding, and formatting for script regions and `on*` handlers using the accepted project-aware TypeScript contract. |
 | Cross-cutting | One diagnostic publisher, one formatting provider, merged symbols/folding, code actions, UTF-16 end to end, clean Neovim coexistence with gopls. |
 
 **Performance targets:** server ready in under 1 second (helper and gopls lazy); completion p95 under 150 ms typical and under 300 ms large; first syntax diagnostics under 300 ms with 300–500 ms semantic debounce; under 500 MB typical memory and under 1 GB for large TypeScript projects. No template execution and no project-local binaries by default.
@@ -73,12 +73,12 @@ V1 is a single editor-facing server that makes a real Go `html/template` project
 
 | Phase | Milestone | Primary outcome | Exit gate |
 |---|---|---|---|
-| 0. Prototype the seam | **M0 — Gate 0** | Prove Volar + Go helper + region/source-map model on a thin vertical slice; decide the inline JS contract | Gate 0 decisions signed off; Volar go/no-go; dot-type coverage measured; latency baseline recorded |
+| 0. Prototype the seam | **M0 — Gate 0** | Prove Volar + Go helper + region/source-map model on a thin vertical slice; validate the project-aware TypeScript contract | Gate 0 conditional pass; Volar go/no-go; dot-type coverage measured; latency baseline recorded |
 | 1. Developer preview | **M1 — v0.1** | A real Go template project is editable with HTML/CSS/JS services, template navigation, diagnostics, formatting, and Neovim attach | Installable preview; core feature vertical slice works; no gopls conflict |
 | 2. V1 feature complete | **M2 — Feature freeze** | Full V1 feature matrix, semantic analysis, escaping diagnostics, TypeScript checking at the Gate 0 boundary, hardening | All must-haves pass the corpus; performance targets hold; fuzz/differential suites pass |
 | 3. Release hardening | **M3 — V1 release** | Docs, packaging, compatibility matrix, release candidates, known limitations | Clean install on all supported platforms; no release blockers |
 
-Phases are sequential gates, not a schedule. Phase 0 is a bounded spike; Phase 1 begins only after Gate 0 passes, and each later phase is expanded only after the previous gate passes. There is no committed V1 date.
+Phases are sequential gates, not a schedule. Phase 0 is a bounded spike; Phase 1 begins from the conditional Gate 0 baseline with the recorded entry risks, and each later phase is expanded only after the previous gate passes. There is no committed V1 date.
 
 ```text
 Phase 0 ──► Gate 0 ──► Phase 1 (v0.1) ──► Phase 2 (feature complete) ──► Phase 3 (V1)
@@ -94,6 +94,8 @@ Phase 0 ──► Gate 0 ──► Phase 1 (v0.1) ──► Phase 2 (feature com
 
 **Detailed requirements:** [Phase 0 Requirements](phase-0-requirements.md).
 
+**Status:** Spike implemented; **Gate 0 conditional pass** (2026-12-14). Evidence is in the [Phase 0 report](phase-0-report.md); the inline JS/TS contract is accepted in [ADR-002](adr/0002-inline-js-contract.md).
+
 **Deliverables**
 
 - A throwaway Volar language plugin for a template file type: root virtual code plus masked HTML and extracted CSS/JS/TS embedded codes.
@@ -105,35 +107,47 @@ Phase 0 ──► Gate 0 ──► Phase 1 (v0.1) ──► Phase 2 (feature com
 **Gate 0 — decisions and exit criteria**
 
 1. **Volar fit:** prove Volar can host a non-TypeScript root language with acceptable correctness and developer experience; apply the hard-blocker-only fallback rule.
-2. **Inline JS/TS contract:** Phase 0 prototypes project-aware TypeScript first, then Gate 0 chooses the V1 boundary:
-   - **Project-aware TypeScript per template:** module resolution and inference across the template's scripts and project; includes `<script>` and `on*` handlers, DOM lib, `tsconfig`, and imports.
-   - **Per-script TypeScript fallback:** per-script completion, hover, signature help, diagnostics, DOM lib, `tsconfig` when resolvable, `<script>` and `on*` handlers, imports where resolvable; no project-wide refactors.
-   - The selected contract must still provide real JS completion and type checking; Phase 0 selects the boundary, not whether JS is included. If project-aware TypeScript is selected, adjust V1 scope before Phase 2 scope is frozen; if it hits a hard blocker, record the fallback to per-script TypeScript.
+2. **Inline JS/TS contract:** **accepted: project-aware TypeScript per template** (ADR-002). Module resolution and inference run against the template's project; `<script>` and `on*` handlers, DOM lib, `tsconfig`, and imports are in scope. Per-script TypeScript remains the documented fallback if a hard blocker appears.
 3. **Source maps:** round-trip invariants hold across branches, placeholders, and action boundaries on the prototype corpus.
-4. **Dot-type coverage:** measure what fraction of actions on the corpus resolve to concrete types; set the V1 minimum coverage target.
+4. **Dot-type coverage:** measured on the corpus; the accepted V1 target is at least **80% of direct dot actions in projects with a supported static call site**. Dynamic/unresolved cases are recorded separately.
 5. **Performance:** record helper project-load, template-parse, and completion latency baselines against the performance targets; treat correctness invariants as pass/fail and measurements as advisory baselines.
-6. **Confirm provisional defaults:** project-model scope (`ParseFiles`/`ParseGlob`/`ParseFS`/`embed.FS`/`Execute`/`ExecuteTemplate`, extension policy, custom delimiters) and formatting scope.
+6. **Provisional defaults:** project-model scope (`ParseFiles`/`ParseGlob`/`ParseFS`/`embed.FS`/`Execute`/`ExecuteTemplate`, extension policy, custom delimiters) and formatting scope remain Phase 1 confirmations.
 
-**Gate 0 is a go/no-go:** if the Volar seam or the Go helper's semantic path fails its exit criteria, stop and revisit the architecture before starting Phase 1.
+**Gate 0 result:** **conditional pass.** The Volar seam and Go semantic path passed their core criteria. Phase 1 may begin while closing the recorded entry risks below.
 
 ### Phase 1 — v0.1 developer preview
 
 **Objective:** make a real Go template project usable end to end through one Neovim client.
 
+**Detailed requirements:** [Phase 1 Requirements](phase-1-requirements.md).
+
+**Status:** Requirements drafted; Phase 1 development not started.
+
+**Phase 1 decisions:** hybrid scoped loading with fast degrade; static graph + FuncMaps + direct dot types; synthesized TypeScript defaults without a `tsconfig`; conservative diagnostics; opt-in conservative formatter plus optional Prettier; `.gotmpl`/`.gohtml`/`.tmpl` default with `.html` opt-in; `.gohtml-lsp.json` config; local `npm pack` preview with basic Neovim plugin/health; one added medium static-call-site acceptance project. Custom delimiters remain Phase 2 scope.
+
+**Gate 0 entry risks to close in Phase 1**
+
+- Scoped package loading/caching and bounded partial-index behavior; the ~29 s first-completion corpus case must not remain the default UX.
+- Source-map unsafe-edit validation and fuzzing.
+- TypeScript boundary evidence for no-`tsconfig`, unresolved imports, and cross-script references.
+
 **Deliverables**
 
-- Template action parsing and diagnostics; template graph and call-site discovery V1; hover and definition for templates, variables, and functions.
-- Masked HTML plus HTML/CSS/TypeScript embedded virtual documents using the Phase 0 seams.
+- Scoped project loading/caching with bounded first-request latency and graceful partial results for large modules.
+- Source-map edit validation and fuzz/property coverage for placeholders and action boundaries.
+- Template action parsing and diagnostics; static template graph and call-site discovery V1; hover and definition for templates, variables, and functions.
+- Masked HTML plus HTML/CSS/TypeScript embedded virtual documents using the Phase 0 seams and accepted project-aware TypeScript contract.
 - Initial dot-type inference, FuncMap resolution, and conservative undefined-template/function diagnostics where the set is known complete.
 - Conservative built-in formatter, opt-in; optional Prettier for CSS/JS if enabled.
-- npm package for the editor server, platform helper binaries, `go install` fallback, basic Neovim plugin/config, and `:checkhealth`.
-- Headless Neovim integration tests, LSP conformance tests, and a first real-project fixture corpus.
+- Local npm preview package with compiled server JS, primary-OS helper binary, `go install` fallback, basic Neovim plugin/config, and `:checkhealth`.
+- Headless Neovim integration tests, LSP conformance tests, TypeScript boundary evidence, and a medium real-project acceptance corpus.
 
 **Exit gate**
 
-- A representative Go template project is editable with HTML/CSS/TS completion, template navigation, diagnostics, and formatting.
+- A representative Go template project is editable with HTML/CSS/TS completion, template navigation, conservative diagnostics, and opt-in formatting.
 - One client attaches to template buffers; gopls stays on `.go` files and does not duplicate template diagnostics.
 - Install works on the primary development platform; unsupported/degraded paths show clear messages.
+- Fast-degrade/load targets pass and the Phase 0 blocking latency baseline does not recur; source-map edit validation/fuzzing and TypeScript boundary measurements are complete.
 
 ### Phase 2 — V1 feature complete
 
@@ -144,7 +158,7 @@ Phase 0 ──► Gate 0 ──► Phase 1 (v0.1) ──► Phase 2 (feature com
 - Full V1 feature matrix from Section 3: completion/hover/signature, definition/references, rename, code actions, symbols, folding, document links, diagnostics, and formatting with a single provider per capability.
 - Branch-aware template analysis for `{{if}}`/`{{range}}`/`{{with}}`, call-edge propagation for `{{template}}`/`{{block}}`, and conservative handling of dynamic sets and dynamic FuncMaps.
 - Full dot-type inference policy (concrete, interface, union, unknown), FuncMap/built-in signatures, undefined template/function checks, and the contextual-escaping analyzer forked from `html/template` under BSD terms.
-- JavaScript/TypeScript intelligence at the Gate 0 contract; branch- and placeholder-aware diagnostic suppression.
+- JavaScript/TypeScript intelligence at the accepted project-aware contract; branch- and placeholder-aware diagnostic suppression.
 - Cross-platform packaging, performance hardening, fuzz/property suites, differential escaping and parser tests, and documentation of known limitations.
 
 **Exit gate (feature freeze)**
@@ -193,9 +207,10 @@ For a solo side project these are areas of the codebase, not independent workstr
 | Risk | Where addressed | Mitigation |
 |---|---|---|
 | Volar cannot cleanly host a Go-template root language | Gate 0 | Bounded spike with explicit fallback threshold; keep the custom layer thin; pin Volar versions; fall back to a custom virtual-document layer if required. |
-| Inline JS contract is ambiguous or balloons | Gate 0 | Choose per-script vs project-aware TS in Phase 0; if project-aware is selected, adjust V1 scope before Phase 2 scope is frozen; define what "real JS type checking" means in the ADR. |
-| Source maps are off by one at boundaries | Gate 0 and continuous | Segment-based bidirectional maps; zero-length anchors; property/fuzz round-trip tests; reject edits crossing action boundaries or placeholders; test emoji/CJK/CRLF. |
-| Dot-type coverage is low on real projects | Gate 0 metric and Phase 2 | Measure on the corpus in Phase 0; use `go/packages` overlays and caching; interfaces get methods-only; `gotype:`/config hints; never emit false field errors; set a minimum coverage target. |
+| Project-aware TypeScript balloons V1 scope | Gate 0 resolved; Phase 1 | Accepted ADR-002; keep the contract to per-template TypeScript project context, not project-wide refactors; re-baseline if a hard blocker appears. |
+| Source maps are off by one at boundaries | Gate 0 and continuous | Segment-based bidirectional maps; zero-length anchors; property/fuzz round-trip tests; reject edits crossing action boundaries or placeholders; test emoji/CJK/CRLF. Add the missing unsafe-edit validator in Phase 1. |
+| Dot-type coverage is low on real projects | Gate 0 metric and Phase 2 | Measure on the corpus; target at least 80% for supported static call sites; use `go/packages` overlays and caching; interfaces get methods-only; `gotype:`/config hints; never emit false field errors. |
+| Large-module first-completion load is unusably slow | Phase 1 entry blocker | Scoped package loading, caching, and bounded partial results before Phase 1 is called usable. |
 | Escaping fork drifts from Go releases | Phase 2 | Isolate `internal/escape`; pin supported Go versions; differential corpus in CI; BSD notices; treat new Go releases as test triggers. |
 | Install complexity (Node + helper + gopls) | Phase 1 and Phase 3 | Platform helper binaries via npm optional dependencies; `go install` fallback; Mason recipe; `:checkhealth`; clear degradation when Go/gopls is missing. |
 | gopls remains attached to template buffers and duplicates diagnostics | Phase 1 | Document excluding template filetypes from gopls; keep `templateExtensions = []`; formatter filter; health check warning. |
@@ -213,21 +228,24 @@ For a solo side project these are areas of the codebase, not independent workstr
 - Template discovery is inferred from Go call sites with config override.
 - Support matrix: Linux, macOS, Windows; Node LTS; Neovim 0.11+ (0.12+ for pull diagnostics); Go 1.25+ floor, pinned for the escaping fork.
 - Solo side project: gate-driven, no fixed release date.
-- Inline JS/TS contract deferred to Gate 0.
+- Inline JS/TS contract: **project-aware TypeScript per template accepted** (ADR-002); per-script fallback documented.
+- Gate 0: **conditional pass** (2026-12-14).
+- Dot-type target: **at least 80%** of direct dot actions in projects with a supported static call site.
+- Large-module first-completion load: **Phase 1 entry blocker**.
 
-### Open at Gate 0
+### Phase 1 entry risks
 
-| Open item | Gate 0 output |
+| Item | Status / expectation |
 |---|---|
-| Inline JS/TS contract (per-script vs project-aware) | ADR selecting the V1 boundary; if project-aware is chosen, list the V1 scope adjustments |
-| Volar fit and fallback threshold | Go/no-go memo with measured criteria |
-| Dot-type coverage target on the corpus | Numeric coverage target and measurement report |
-| Confirm project-model scope and formatting scope | Signed-off defaults or changes |
-| Optional licensing/security review of forked escape code and web data | Recorded approval or follow-up |
+| Scoped package loading, caching, and bounded partial results | Must be addressed before Phase 1 is considered usable; the ~29 s first-completion corpus case is the reference failure. |
+| Source-map unsafe-edit validation and fuzzing | Must be added in Phase 1 alongside the first formatting/code-action paths. |
+| TypeScript boundary evidence | Measure no-tsconfig, unresolved-import, and cross-script reference cases in Phase 1. |
+| Project-model scope and formatting defaults | Resolved in the Phase 1 requirements: `.html` opt-in, JSON config, opt-in formatter, conservative diagnostics; custom delimiters move to Phase 2. |
+| Optional licensing/security review of forked escape code and web data | Can follow later; no Phase 0 dependency. |
 
 ### Immediate next step
 
-Start Phase 0 as a bounded, timeboxed spike. Do not freeze Phase 1 or V1 scope until Gate 0 has produced the inline JS/TypeScript ADR, the Volar go/no-go result, the source-map invariants, and the dot-type coverage baseline.
+Phase 1 requirements are drafted in [Phase 1 Requirements](phase-1-requirements.md). Start Phase 1 development from the conditional Gate 0 baseline: build the production workspace, then scoped project loading/caching and source-map edit validation before the v0.1 developer preview around the accepted project-aware TypeScript contract.
 
 ---
 
@@ -235,4 +253,5 @@ Start Phase 0 as a bounded, timeboxed spike. Do not freeze Phase 1 or V1 scope u
 
 - [Go HTML template LSP architecture report](../reports/Go%20HTML%20template%20LSP%20architecture.md) — model B+ architecture, feature matrix, prior art, risks, and sources.
 - [Phase 0 Requirements](phase-0-requirements.md) — detailed requirements, fixture/corpus scope, evidence, and Gate 0 acceptance criteria.
+- [Phase 1 Requirements](phase-1-requirements.md) — v0.1 developer-preview scope, decisions, functional requirements, performance targets, and exit gate.
 - Research notes: `research_notes/Go HTML template LSP architecture/` (`prior-art.md`, `go-semantics.md`, `neovim-lsp.md`, `architecture-options.md`).

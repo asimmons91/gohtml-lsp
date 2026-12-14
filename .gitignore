@@ -1,0 +1,20 @@
+# Dependencies and build output
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Go build/test output
+*.test
+coverage.out
+bin/
+
+# Local corpus checkouts and caches
+.corpus/
+.cache/
+.tmp/
+
+# Go helper binary produced for local tests
+**/gohelper/bin/
+
+# Editor/OS noise
+.DS_Store
