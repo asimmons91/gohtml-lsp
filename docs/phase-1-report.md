@@ -101,7 +101,7 @@ Interpretation:
 All MUST items are implemented and exercised, with these explicit implementation notes/deviations:
 
 1. **Formatting provider advertisement:** Volar capabilities are static, so `documentFormattingProvider` is always advertised; when `format.enabled` is false, the plugin returns no edits. This keeps config reload (enabling formatting without restart) working while preserving opt-in behavior.
-2. **Template-tree watcher coverage:** config-file reload is tested end-to-end. The recursive template-tree watcher is implemented (Go/template/config changes trigger reindex + refresh) but is only indirectly exercised by the same helper/refresh path; no platform-specific watcher test was added.
+2. **Template-tree watcher coverage:** config-file reload is tested end-to-end. The recursive template-tree watcher is implemented (Go/config changes trigger reindex + refresh; template-only changes refresh without reloading Go packages) but is only indirectly exercised by the same helper/refresh path; no platform-specific watcher test was added.
 3. **Single-file mode:** implemented via fallback root handling in the helper and plugin, but not covered by a dedicated automated test.
 4. **Diagnostics transport:** Phase 1 uses Volar's push path because template diagnostics are marked `interFileDependencies: true` and the server refreshes when indexing completes; duplicate push/pull publication does not occur.
 5. **Prettier scope:** Prettier is optional and skips any CSS/JS block containing template actions, preserving them byte-for-byte; action-containing blocks use the conservative formatter path only.

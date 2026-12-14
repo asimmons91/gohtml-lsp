@@ -149,18 +149,23 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
       if (!fs.existsSync(absolute)) continue;
       try {
         let timer: NodeJS.Timeout | undefined;
+        let needsReindex = false;
         const watcher = fs.watch(absolute, { recursive: true }, (_event, filename) => {
           const name = filename ? String(filename) : '';
           if (ignored.test(name)) return;
           const lower = name.toLowerCase();
-          if (lower.endsWith('.go') || lower.endsWith('.gotmpl') || lower.endsWith('.gohtml') || lower.endsWith('.tmpl') || lower.endsWith('.html')) {
-            if (timer) clearTimeout(timer);
-            timer = setTimeout(() => {
-              void configureHelper();
-              refresh();
-            }, 400);
-            timer.unref?.();
-          }
+          const isGo = lower.endsWith('.go');
+          const isTemplate = lower.endsWith('.gotmpl') || lower.endsWith('.gohtml') || lower.endsWith('.tmpl') || lower.endsWith('.html');
+          if (!isGo && !isTemplate) return;
+          if (isGo) needsReindex = true;
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => {
+            const reindex = needsReindex;
+            needsReindex = false;
+            if (reindex) void configureHelper();
+            refresh();
+          }, 400);
+          timer.unref?.();
         });
         templateWatchers.push(watcher);
       } catch (error) {
