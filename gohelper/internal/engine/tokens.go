@@ -199,6 +199,9 @@ func isBuiltinFunction(name string) bool {
 // (start of a pipeline, after '|', or after '('), excluding keywords and
 // template-name arguments.
 func functionCandidates(text string, action scan.Action) []actionToken {
+	if action.Kind == "comment" || action.Kind == "empty" {
+		return nil
+	}
 	cStart, cEnd, _ := scan.TrimmedContent(text, action.ContentStartByte, action.ContentEndByte)
 	tokens := tokenizeAction(text, cStart, cEnd)
 	if len(tokens) == 0 {

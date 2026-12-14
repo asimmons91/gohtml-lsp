@@ -102,6 +102,9 @@ func (m *Manager) Diagnostics(uri, text string) protocol.DiagnosticsResult {
 	// Undefined function calls (only when both the set and FuncMap are complete).
 	if set.FuncMapComplete {
 		for _, action := range tf.Actions {
+			if action.Kind == "comment" || action.Kind == "empty" {
+				continue
+			}
 			for _, tok := range functionCandidates(text, action) {
 				if isBuiltinFunction(tok.text) {
 					continue

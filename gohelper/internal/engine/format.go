@@ -146,7 +146,9 @@ func classifyLine(original, masked string, lineStart int, actions []scan.Action)
 			selfClosing = true
 		}
 		if closing {
-			info.closes++
+			if !rawFormatSkipTags[name] {
+				info.closes++
+			}
 		} else if !selfClosing && !voidElements[name] {
 			if rawFormatSkipTags[name] {
 				// Raw elements do not affect indentation depth; note if they stay open.

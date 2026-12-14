@@ -265,6 +265,45 @@ func main() {
 	}
 }
 
+func TestCommentsDoNotProduceUndefinedFunctionDiagnostics(t *testing.T) {
+	root := writeTempProject(t, map[string]string{
+		"main.go": `package main
+
+import (
+	"html/template"
+	"os"
+)
+
+type Data struct{ Title string }
+
+func main() {
+	tmpl := template.Must(template.ParseFiles("page.gotmpl"))
+	_ = tmpl.Execute(os.Stdout, Data{})
+}
+`,
+		"page.gotmpl": `<p>{{.Title}}</p>`,
+	})
+	settings := baseSettings()
+	cfg := configFromSettings(settings)
+	idx, err := buildIndex(root, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := filepath.Join(root, "page.gotmpl")
+	m := NewManager(nil)
+	m.workspaces[root] = &workspace{Root: root, Config: cfg, State: "ready", Index: idx, started: true}
+	for _, text := range []string{
+		`{{/* hello world */}}<p>{{.Title}}</p>`,
+		`{{- /* another comment */ -}}<p>{{.Title}}</p>`,
+	} {
+		for _, d := range m.Diagnostics(fileURI(page), text).Diagnostics {
+			if d.Code == "template/undefined-function" {
+				t.Fatalf("comment %q produced diagnostic: %+v", text, d)
+			}
+		}
+	}
+}
+
 func TestDynamicFuncMapSuppressesUndefinedFunction(t *testing.T) {
 	root := writeTempProject(t, map[string]string{
 		"main.go": `package main
@@ -488,6 +527,22 @@ func TestFormatTemplate(t *testing.T) {
 	badOut := FormatTemplate(bad, protocol.FormatOptions{TabWidth: 2})
 	if badOut.Changed || badOut.Reason != "parse-error" {
 		t.Fatalf("parse-error format should be a no-op: %+v", badOut)
+	}
+}
+
+func TestFormatSingleLineRawElementsPreserveDepth(t *testing.T) {
+	input := "<div>\n<section>\n<script>const x = 1;</script>\n<pre>  raw  </pre>\n<p>hi</p>\n</section>\n</div>\n"
+	want := "<div>\n  <section>\n    <script>const x = 1;</script>\n    <pre>  raw  </pre>\n    <p>hi</p>\n  </section>\n</div>\n"
+	res := FormatTemplate(input, protocol.FormatOptions{TabWidth: 2})
+	if res.Text != want {
+		t.Fatalf("formatted text mismatch:\n--- got ---\n%s--- want ---\n%s", res.Text, want)
+	}
+	if !actionsPreservedForTest(input, res.Text) {
+		t.Fatalf("actions changed by formatter")
+	}
+	again := FormatTemplate(res.Text, protocol.FormatOptions{TabWidth: 2})
+	if again.Changed || again.Text != res.Text {
+		t.Fatalf("formatter is not idempotent: %+v", again)
 	}
 }
 
