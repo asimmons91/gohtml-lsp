@@ -102,13 +102,13 @@ Interpretation:
 
 All MUST items are implemented and exercised, with these explicit implementation notes/deviations:
 
-1. **Formatting provider advertisement:** Volar capabilities are static, so `documentFormattingProvider` is always advertised; when `format.enabled` is false, the plugin returns no edits. This keeps config reload (enabling formatting without restart) working while preserving opt-in behavior.
+1. **Formatting provider advertisement (accepted before Phase 2):** Volar capabilities are static, so `documentFormattingProvider` remains advertised; when `format.enabled` is false, the plugin returns no edits. This keeps config reload (enabling formatting without restart) working while preserving opt-in behavior; no dynamic capability registration is planned.
 2. **Template-tree watcher coverage:** end-to-end LSP tests cover config/custom template-root reloads, Go reindexing, and template-only refresh without reloading Go packages. Recursive `fs.watch` remains platform-dependent and logs clearly when unavailable.
 3. **Single-file mode:** implemented and covered by dedicated helper fallback and LSP single-file tests.
 4. **Diagnostics transport:** Phase 1 uses Volar's push path because template diagnostics are marked `interFileDependencies: true` and the server refreshes when indexing completes; duplicate push/pull publication does not occur.
-5. **Prettier scope:** Prettier is optional and skips any CSS/JS block containing template actions, preserving them byte-for-byte; action-containing blocks use the conservative formatter path only.
-6. **`gotype:` comments:** not implemented; `dataTypes` and `templateSets` config overrides cover the type-hint use case.
-7. **Formatter style:** line-based conservative indentation, not a full HTML reflow engine; raw `<script>`, `<style>`, `<pre>`, and `<textarea>` bodies are preserved; parse errors produce no edit.
+5. **Prettier scope (accepted before Phase 2):** Prettier is optional and skips any CSS/JS block containing template actions, preserving them byte-for-byte; action-containing blocks use the conservative formatter path only.
+6. **`gotype:` comments (accepted out of scope before Phase 2):** not implemented; `dataTypes` and `templateSets` config overrides cover the type-hint use case.
+7. **Formatter style (accepted before Phase 2):** line-based conservative indentation, not a full HTML reflow engine; raw `<script>`, `<style>`, `<pre>`, and `<textarea>` bodies are preserved; parse errors produce no edit.
 
 ## 5. Known limitations / Phase 2 candidates
 
@@ -116,7 +116,7 @@ All MUST items are implemented and exercised, with these explicit implementation
 - No branch-aware flow typing, call-edge dot-type propagation, or dynamic-set unioning; those are Phase 2 semantics.
 - No contextual-escaping analyzer; Phase 2 scope.
 - No rename, references, code actions, workspace symbols, document links, folding beyond services, or multi-root workspaces.
-- Cross-script sharing: separate `<script>` blocks are separate virtual documents/modules; a symbol declared in one block is not visible in another (TS2304 observed). This is documented behavior for the current per-script representation.
+- Cross-script sharing (accepted before Phase 2): separate `<script>` blocks are separate virtual documents/modules; a symbol declared in one block is not visible in another (TS2304 observed). Per-script isolation remains the documented behavior.
 - Formatter is conservative; Prettier integration is limited to action-free embedded CSS/JS blocks.
 - Packaging is local npm tarball + primary-OS helper only; no public npm, Mason, or cross-platform binaries.
 - Public API/plugin setup is still a developer-preview surface and may change.

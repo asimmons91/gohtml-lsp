@@ -123,6 +123,8 @@ Phase 0 ──► Gate 0 ──► Phase 1 (v0.1) ──► Phase 2 (feature com
 
 **Status:** Implemented as the v0.1 local developer preview. Evidence, deviations, corpus numbers, and Phase 2 candidates are in the [Phase 1 report](phase-1-report.md).
 
+**Accepted Phase 1 scope decisions before Phase 2:** formatting capability remains statically advertised with no edits when disabled; `gotype:` comments remain out of scope (config `dataTypes`/`templateSets` cover hints); cross-script TypeScript blocks remain per-script isolated; the formatter remains conservative with Prettier limited to action-free CSS/JS blocks.
+
 **Phase 1 decisions:** hybrid scoped loading with fast degrade; static graph + FuncMaps + direct dot types; synthesized TypeScript defaults without a `tsconfig`; conservative diagnostics; opt-in conservative formatter plus optional Prettier; `.gotmpl`/`.gohtml`/`.tmpl` default with `.html` opt-in; `.gohtml-lsp.json` config; local `npm pack` preview with basic Neovim plugin/health; one added medium static-call-site acceptance project. Custom delimiters remain Phase 2 scope.
 
 **Gate 0 entry risks to close in Phase 1**
