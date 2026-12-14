@@ -42,6 +42,12 @@ gohtml-lsp is an editor-agnostic LSP for Go `html/template`, covering template a
 - **Formatting is opt-in:** `format.enabled` defaults false and the plugin never installs format-on-save. The formatter is conservative; Prettier only runs on action-free CSS/JS blocks and must degrade cleanly when missing.
 - **Phase 1 deviations are documented** in `docs/phase-1-report.md` (always-advertised formatting capability, watcher coverage, single-file mode, no `gotype:` comments, conservative formatter). Update that report if behavior changes.
 
+## Git and PR workflow
+
+- Use Conventional Commits for commit messages: `<type>[optional scope]: <summary>` (for example `feat(server): add template navigation`, `fix(helper): bound workspace fallback`, `docs: update Phase 1 report`). Keep commits focused and write the summary in the imperative mood.
+- Name branches with a matching conventional type prefix and lowercase kebab-case, for example `feat/phase-2-discovery`, `fix/helper-timeout`, `refactor/scoped-index`, or `docs/config-guide`. Do not use bare phase names for new branches.
+- After opening a pull request, run the `@code-review` skill (`.opencode/skills/code-review/SKILL.md`) against the PR. Fix actionable findings, rerun the documented checks, push the fixes, and update the PR description/comments so they reflect the final state.
+
 ## Documentation conventions
 
 - This is a solo side project. Roadmap and planning docs are gate-driven: do not add engineering-week/duration estimates, owners, lane leads, staffing, or team/calendar commitments.
