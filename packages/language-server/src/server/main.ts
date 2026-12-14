@@ -43,6 +43,114 @@ function logIssues(issues: Array<{ level: string; message: string }>): void {
   }
 }
 
+const LSP_REQUEST_HANDLER_METHODS = [
+  'onCompletion',
+  'onCompletionResolve',
+  'onHover',
+  'onSignatureHelp',
+  'onDeclaration',
+  'onDefinition',
+  'onTypeDefinition',
+  'onImplementation',
+  'onReferences',
+  'onDocumentHighlight',
+  'onDocumentSymbol',
+  'onCodeAction',
+  'onCodeActionResolve',
+  'onCodeLens',
+  'onCodeLensResolve',
+  'onDocumentFormatting',
+  'onDocumentRangeFormatting',
+  'onDocumentOnTypeFormatting',
+  'onRenameRequest',
+  'onPrepareRename',
+  'onDocumentLinks',
+  'onDocumentLinkResolve',
+  'onDocumentColor',
+  'onColorPresentation',
+  'onFoldingRanges',
+  'onSelectionRanges',
+  'onWorkspaceSymbol',
+  'onWorkspaceSymbolResolve',
+  'onExecuteCommand',
+] as const;
+
+const LSP_POSITION_METHODS = new Set([
+  'onCompletion',
+  'onHover',
+  'onSignatureHelp',
+  'onDeclaration',
+  'onDefinition',
+  'onTypeDefinition',
+  'onImplementation',
+  'onReferences',
+  'onDocumentHighlight',
+  'onRenameRequest',
+  'onPrepareRename',
+  'onDocumentOnTypeFormatting',
+]);
+
+const LSP_RANGE_METHODS = new Set(['onDocumentRangeFormatting', 'onCodeAction', 'onColorPresentation']);
+const LSP_OBJECT_RESOLVE_METHODS = new Set([
+  'onCompletionResolve',
+  'onCodeActionResolve',
+  'onCodeLensResolve',
+  'onDocumentLinkResolve',
+  'onWorkspaceSymbolResolve',
+]);
+
+function isLspObject(value: unknown): value is Record<string, any> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isLspPosition(value: unknown): boolean {
+  return (
+    isLspObject(value) &&
+    typeof value.line === 'number' &&
+    Number.isInteger(value.line) &&
+    value.line >= 0 &&
+    typeof value.character === 'number' &&
+    Number.isInteger(value.character) &&
+    value.character >= 0
+  );
+}
+
+function isLspRange(value: unknown): boolean {
+  return isLspObject(value) && isLspPosition(value.start) && isLspPosition(value.end);
+}
+
+function isValidLspRequestParams(method: string, params: unknown): boolean {
+  if (method === 'onExecuteCommand') {
+    return isLspObject(params) && typeof params.command === 'string' && Array.isArray(params.arguments ?? []);
+  }
+  if (method === 'onWorkspaceSymbol') {
+    return isLspObject(params) && typeof params.query === 'string';
+  }
+  if (LSP_OBJECT_RESOLVE_METHODS.has(method)) {
+    return isLspObject(params);
+  }
+  if (!isLspObject(params) || typeof params.textDocument?.uri !== 'string') {
+    return false;
+  }
+  if (LSP_POSITION_METHODS.has(method) && !isLspPosition(params.position)) {
+    return false;
+  }
+  if (method === 'onSelectionRanges') {
+    return Array.isArray(params.positions) && params.positions.every(isLspPosition);
+  }
+  if (LSP_RANGE_METHODS.has(method) && !isLspRange(params.range)) {
+    return false;
+  }
+  if (method === 'onDocumentFormatting' || method === 'onDocumentRangeFormatting' || method === 'onDocumentOnTypeFormatting') {
+    if (!isLspObject(params.options)) return false;
+  }
+  if (method === 'onDocumentOnTypeFormatting' && typeof params.ch !== 'string') return false;
+  if (method === 'onRenameRequest' && typeof params.newName !== 'string') return false;
+  if (method === 'onCodeAction' && !isLspObject(params.context)) return false;
+  if (method === 'onColorPresentation' && !isLspObject(params.color)) return false;
+  return true;
+}
+
 /**
  * Starts the LSP server over stdio. Exported for the CLI and tests; the CLI
  * invokes it once with the process argv.
@@ -52,18 +160,13 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
   const parsedCli = parseCliArgs(argv);
   const configPath = options.configPath ?? parsedCli.configPath;
   const connection = createConnection();
-  for (const method of ['onCompletion', 'onHover', 'onDefinition'] as const) {
+  for (const method of LSP_REQUEST_HANDLER_METHODS) {
     const original = (connection as any)[method]?.bind(connection);
     if (typeof original !== 'function') continue;
     (connection as any)[method] = (handler: any) =>
       original((params: any, ...rest: any[]) => {
-        const position = params?.position;
-        if (
-          typeof params?.textDocument?.uri !== 'string' ||
-          typeof position?.line !== 'number' ||
-          typeof position?.character !== 'number'
-        ) {
-          throw new ResponseError(ErrorCodes.InvalidParams, `${method.slice(2)} requires textDocument.uri and position`);
+        if (!isValidLspRequestParams(method, params)) {
+          throw new ResponseError(ErrorCodes.InvalidParams, `${method.slice(2)} received invalid params`);
         }
         return handler(params, ...rest);
       });

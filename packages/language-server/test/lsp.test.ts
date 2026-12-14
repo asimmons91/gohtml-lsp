@@ -263,6 +263,22 @@ test('LSP conformance rejects malformed requests and stays responsive', async ()
       () => client.request('textDocument/definition', { textDocument: { uri: pageUri } }),
       /failed|error/i,
     );
+    await assert.rejects(
+      () => client.request('textDocument/signatureHelp', { textDocument: { uri: pageUri } }),
+      /failed|error/i,
+    );
+    await assert.rejects(
+      () => client.request('textDocument/documentHighlight', { textDocument: { uri: pageUri } }),
+      /failed|error/i,
+    );
+    await assert.rejects(
+      () => client.request('textDocument/selectionRange', { textDocument: { uri: pageUri } }),
+      /failed|error/i,
+    );
+    await assert.rejects(
+      () => client.request('textDocument/formatting', { textDocument: { uri: pageUri } }),
+      /failed|error/i,
+    );
     client.didOpen(pageUri, 'gotmpl', pageText);
     const items = await waitFor(
       () => client.completion(pageUri, posAtEndOfNeedle(pageText, '.User.}}', '.User.'.length), 5000),
