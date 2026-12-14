@@ -416,6 +416,95 @@ func main() {
   }
 });
 
+test('custom --config files and changed template roots reload without restarting', async () => {
+  const mainGo = `package main
+
+import (
+	"html/template"
+	"os"
+)
+
+type PageData struct {
+	Title string
+}
+
+func main() {
+	tmpl := template.Must(template.ParseFiles("views/page.gotmpl"))
+	_ = tmpl.Execute(os.Stdout, PageData{})
+}
+`;
+  const root = tempProject({
+    'custom.json': JSON.stringify({
+      templateExtensions: ['.gotmpl'],
+      templateRoots: ['views'],
+      format: { enabled: false },
+    }),
+    'main.go': mainGo,
+    'views/page.gotmpl': '<div>\n<p>{{.}}</p>\n</div>\n',
+  });
+  const client = new LspTestClient({
+    serverEntry: SERVER_ENTRY,
+    cwd: REPO_ROOT,
+    env: { GOHTML_HELPER_BIN: HELPER_BIN },
+    args: ['--config', 'custom.json'],
+  });
+  try {
+    await client.start(root);
+    const tmplFile = path.join(root, 'views/page.gotmpl');
+    const tmplUri = pathToFileURL(tmplFile).href;
+    const tmplText = fs.readFileSync(tmplFile, 'utf8');
+    client.didOpen(tmplUri, 'gotmpl', tmplText);
+    const pos = posAtEndOfNeedle(tmplText, '{{.}}', '{{.'.length);
+    await waitFor(
+      () => client.completion(tmplUri, pos, 5000),
+      (value) => labels(value).includes('Title'),
+    );
+    const initialFormat = await client.request<unknown>('textDocument/formatting', {
+      textDocument: { uri: tmplUri },
+      options: { tabSize: 2, insertSpaces: true },
+    });
+    assert.ok(initialFormat === null || (Array.isArray(initialFormat) && initialFormat.length === 0));
+
+    // Edit the explicit --config file: formatting and watched template roots change.
+    fs.writeFileSync(
+      path.join(root, 'custom.json'),
+      JSON.stringify({
+        templateExtensions: ['.gotmpl'],
+        templateRoots: ['views', '.'],
+        format: { enabled: true, tabWidth: 2 },
+      }),
+    );
+    const edits = await waitFor(
+      async () => {
+        const result = await client.request<any>('textDocument/formatting', {
+          textDocument: { uri: tmplUri },
+          options: { tabSize: 2, insertSpaces: true },
+        });
+        return Array.isArray(result) ? result : null;
+      },
+      (value) => Array.isArray(value) && value.length > 0,
+      15_000,
+    );
+    assert.ok(edits);
+    assert.equal(edits[0].newText, '<div>\n  <p>{{.}}</p>\n</div>\n');
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+
+    // Edit a Go file under the newly added root; the watcher should reindex.
+    fs.writeFileSync(path.join(root, 'main.go'), mainGo.replace('Title string', 'NewTitle string'));
+    await waitFor(
+      () => client.completion(tmplUri, pos, 5000),
+      (value) => labels(value).includes('NewTitle'),
+      15_000,
+    );
+  } catch (error) {
+    console.error('server stderr:\n' + client.stderr.slice(-5000));
+    throw error;
+  } finally {
+    await client.dispose();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('project-aware TypeScript synthesizes default compiler options when no tsconfig exists', async () => {
   const root = tempProject({
     'main.go': `package main

@@ -582,6 +582,37 @@ func main() {
 	}
 }
 
+func TestNearestModuleRootFallsBackToStartingDirectory(t *testing.T) {
+	root := t.TempDir()
+	standalone := filepath.Join(root, "standalone")
+	if err := os.MkdirAll(standalone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Avoid false failures on hosts that happen to have a go.mod above TempDir.
+	for dir := root; ; dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			t.Skipf("go.mod found above test temp directory at %s", dir)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+	}
+	if got := nearestModuleRoot(standalone); got != standalone {
+		t.Fatalf("nearestModuleRoot(%q) = %q, want starting directory", standalone, got)
+	}
+	m := NewManager(nil)
+	ws := m.workspaceForFile(filepath.Join(standalone, "page.gotmpl"))
+	if ws.Root != standalone {
+		t.Fatalf("workspace root = %q, want %q", ws.Root, standalone)
+	}
+	m.mu.Lock()
+	if ws.cancel != nil {
+		ws.cancel()
+	}
+	m.mu.Unlock()
+}
+
 func TestCompleteBeforeActionContentDoesNotPanic(t *testing.T) {
 	m := NewManager(nil)
 	for _, tc := range []struct {

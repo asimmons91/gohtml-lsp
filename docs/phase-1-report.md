@@ -56,7 +56,7 @@ Results on 2026-12-14:
 - TypeScript typecheck: pass.
 - Go tests: pass (`gohelper/internal/engine`, `position`, `scan`).
 - Protocol generator check: pass (`check:protocol`).
-- TypeScript/LSP/acceptance tests: **42 passing tests**.
+- TypeScript/LSP/acceptance tests: **43 passing tests**.
 - Headless Neovim: **NEOVIM_PHASE1_TEST_OK**.
 - Local pack verification: **packVerify ok** (`gohtml-lsp 0.1.0`, packaged `bin/linux-x64/gohtml-go-helper`, semantic completion `Email`/`Name`/`Role` from the installed tarball with no external helper env).
 
@@ -64,7 +64,7 @@ Results on 2026-12-14:
 
 | Requirement area | Evidence |
 |---|---|
-| Config schema/precedence | Unit tests cover defaults, every field, unknown fields, invalid types, malformed JSON, CLI args, deep-merge precedence, and `ConfigManager.reload`; LSP tests edit `.gohtml-lsp.json` and observe formatting, `.html` opt-in, and tsconfig override reloads without restart. |
+| Config schema/precedence | Unit tests cover defaults, every field, unknown fields, invalid types, malformed JSON, CLI args, deep-merge precedence, and `ConfigManager.reload`; LSP tests edit `.gohtml-lsp.json`, custom `--config` files, and changed template roots, observing formatting, `.html` opt-in, and tsconfig override reloads without restart. |
 | File types | LSP and headless Neovim tests cover `.gotmpl`, `.gohtml`, `.tmpl`, and opt-in `.html`. Neovim filetypes: `gotmpl`, `gotmpl`, `gotmpl`, `html` with language ID `gotmpl`. |
 | Completions | Action (`Email`/`Name`/`Role`), CSS (`color`/`display`), HTML tag/attribute, TS paths/DOM, script action → helper, `on*` handler, and `.gohtml`/`.tmpl` paths. |
 | Template graph/navigation | Cross-file `{{template "card" .}}` definition resolves to `partials.gotmpl`; FuncMap `upper` hover + `strings.go` definition; `$role` hover/definition; `.User.Name` field hover. |

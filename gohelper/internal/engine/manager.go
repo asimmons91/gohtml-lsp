@@ -117,13 +117,14 @@ func (m *Manager) findWorkspaceLocked(filePath string) *workspace {
 }
 
 func nearestModuleRoot(dir string) string {
+	start := filepath.Clean(dir)
 	for {
 		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
 			return dir
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return dir
+			return start
 		}
 		dir = parent
 	}

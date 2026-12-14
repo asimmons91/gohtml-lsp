@@ -60,10 +60,14 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
   let rootUri = pathToFileURL(rootPath).href;
   let refreshTimer: NodeJS.Timeout | undefined;
   let configWatcher: fs.FSWatcher | undefined;
-  let templateWatcher: fs.FSWatcher | undefined;
+  let templateWatchers: fs.FSWatcher[] = [];
+  let watchedTemplateRootsKey = '';
   let syntheticTsconfig: string | undefined;
   let syntheticTsconfigVersion = 0;
   let syntheticTsconfigPath = '';
+
+  const resolvedConfigPath = (): string =>
+    configPath ? path.resolve(rootPath, configPath) : path.join(rootPath, '.gohtml-lsp.json');
 
   const refresh = (): void => {
     if (refreshTimer) clearTimeout(refreshTimer);
@@ -119,33 +123,31 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
     return true;
   };
 
-  const reloadConfig = (): void => {
-    if (!configManager) return;
-    const resolved = configManager.reload();
-    logIssues(resolved.issues);
-    applyConfigToHelper();
-    updateSyntheticTsconfig();
-    void configureHelper();
-    refresh();
+  const stopTemplateWatchers = (): void => {
+    for (const watcher of templateWatchers) {
+      try {
+        watcher.close();
+      } catch {
+        // ignore
+      }
+    }
+    templateWatchers = [];
+    watchedTemplateRootsKey = '';
   };
 
-  const startWatchers = (): void => {
+  const startTemplateWatchers = (): void => {
     if (!configManager) return;
-    const configFile = path.join(rootPath, '.gohtml-lsp.json');
-    try {
-      fs.watchFile(configFile, { interval: 400 }, (curr, prev) => {
-        if (curr.mtimeMs !== prev.mtimeMs || curr.size !== prev.size) reloadConfig();
-      });
-    } catch (error) {
-      console.error(`[gohtml-lsp] could not watch config file: ${String(error)}`);
-    }
+    const roots = configManager.config.templateRoots.length > 0 ? configManager.config.templateRoots : ['.'];
+    const key = JSON.stringify([rootPath, roots]);
+    if (key === watchedTemplateRootsKey) return;
+    stopTemplateWatchers();
+    watchedTemplateRootsKey = key;
     // Watch template roots when the platform supports recursive fs.watch.
-    try {
-      const roots = configManager.config.templateRoots.length > 0 ? configManager.config.templateRoots : ['.'];
-      const ignored = /(^|[\\/])(node_modules|\.git|\.corpus|vendor)([\\/]|$)/;
-      for (const root of roots) {
-        const absolute = path.resolve(rootPath, root);
-        if (!fs.existsSync(absolute)) continue;
+    const ignored = /(^|[\\/])(node_modules|\.git|\.corpus|vendor)([\\/]|$)/;
+    for (const root of roots) {
+      const absolute = path.resolve(rootPath, root);
+      if (!fs.existsSync(absolute)) continue;
+      try {
         let timer: NodeJS.Timeout | undefined;
         const watcher = fs.watch(absolute, { recursive: true }, (_event, filename) => {
           const name = filename ? String(filename) : '';
@@ -160,16 +162,40 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
             timer.unref?.();
           }
         });
-        if (root === roots[0]) templateWatcher = watcher;
-        else watcher.unref?.();
+        templateWatchers.push(watcher);
+      } catch (error) {
+        console.error(`[gohtml-lsp] recursive template watcher unavailable for ${absolute}: ${String(error)}`);
       }
-    } catch (error) {
-      console.error(`[gohtml-lsp] recursive template watcher unavailable: ${String(error)}`);
     }
+  };
+
+  const reloadConfig = (): void => {
+    if (!configManager) return;
+    const resolved = configManager.reload();
+    logIssues(resolved.issues);
+    applyConfigToHelper();
+    updateSyntheticTsconfig();
+    startTemplateWatchers();
+    void configureHelper();
+    refresh();
+  };
+
+  const startWatchers = (): void => {
+    if (!configManager) return;
+    const configFile = resolvedConfigPath();
     try {
-      const configDir = rootPath;
+      fs.watchFile(configFile, { interval: 400 }, (curr, prev) => {
+        if (curr.mtimeMs !== prev.mtimeMs || curr.size !== prev.size) reloadConfig();
+      });
+    } catch (error) {
+      console.error(`[gohtml-lsp] could not watch config file: ${String(error)}`);
+    }
+    startTemplateWatchers();
+    try {
+      const configDir = path.dirname(configFile);
+      const configName = path.basename(configFile);
       configWatcher = fs.watch(configDir, (_event, filename) => {
-        if (filename && String(filename) === '.gohtml-lsp.json') reloadConfig();
+        if (!filename || String(filename) === configName) reloadConfig();
       });
     } catch {
       // Polling watcher above remains active.
@@ -280,12 +306,12 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
   connection.onShutdown(async () => {
     if (refreshTimer) clearTimeout(refreshTimer);
     try {
-      fs.unwatchFile(path.join(rootPath, '.gohtml-lsp.json'));
+      fs.unwatchFile(resolvedConfigPath());
     } catch {
       // ignore
     }
     configWatcher?.close();
-    templateWatcher?.close();
+    stopTemplateWatchers();
     server.shutdown();
     await helper?.dispose().catch(() => {});
   });
