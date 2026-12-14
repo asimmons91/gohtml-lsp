@@ -14,9 +14,17 @@ import { DEFAULT_HELPER_BIN, SPIKE_ROOT, TYPESCRIPT_LIB_DIR } from '../paths';
 import { gotmplLanguagePlugin } from './languagePlugin';
 import { createTemplateServicePlugin } from './templateService';
 
+function helperTimeoutMs(): number | undefined {
+  const raw = process.env.GOHTML_HELPER_TIMEOUT_MS;
+  if (!raw) return undefined;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
 const helper = new HelperClient({
   binPath: DEFAULT_HELPER_BIN,
   cwd: SPIKE_ROOT,
+  requestTimeoutMs: helperTimeoutMs(),
 });
 
 const connection = createConnection();

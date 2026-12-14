@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { HelperClient } from '../src/helper/client';
+import { DEFAULT_HELPER_REQUEST_TIMEOUT_MS, HelperClient } from '../src/helper/client';
 import { DEFAULT_HELPER_BIN, FIXTURE_DIR, SPIKE_ROOT } from '../src/paths';
 
 function offsetToPosition(text: string, offset: number) {
@@ -63,4 +64,63 @@ test('helper client degrades cleanly when binary is missing', async () => {
   });
   await assert.rejects(() => helper.initialize());
   await helper.dispose();
+});
+
+test('default helper timeout covers documented corpus first-completion loads', () => {
+  assert.ok(DEFAULT_HELPER_REQUEST_TIMEOUT_MS >= 60_000);
+});
+
+test('helper client restarts the helper after a request times out', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gohtml-helper-stub-'));
+  const stubPath = path.join(dir, 'helper.mjs');
+  const logPath = path.join(dir, 'starts.log');
+  const stub = `#!/usr/bin/env node
+import fs from 'node:fs';
+import readline from 'node:readline';
+
+fs.appendFileSync(${JSON.stringify(logPath)}, \`start \${process.pid}\\n\`);
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+let stuck = false;
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const req = JSON.parse(line);
+  const respond = (result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result }) + '\\n');
+  if (req.method === 'initialize') {
+    respond({ protocolVersion: '0.1.0', helperVersion: 'stub', capabilities: { parseTemplate: true, completeAction: true } });
+  } else if (req.method === 'parseTemplate') {
+    if (!stuck) respond({ actions: [], diagnostics: [] });
+  } else if (req.method === 'completeAction') {
+    // Deliberately never respond, simulating a stuck sequential package load.
+    stuck = true;
+  } else if (req.method === 'shutdown') {
+    respond(null);
+  }
+});
+`;
+  fs.writeFileSync(stubPath, stub, { mode: 0o755 });
+  fs.chmodSync(stubPath, 0o755);
+  const helper = new HelperClient({
+    binPath: stubPath,
+    cwd: dir,
+    requestTimeoutMs: 200,
+    log: () => {},
+  });
+  try {
+    const init = await helper.initialize();
+    assert.equal(init.helperVersion, 'stub');
+    const uri = pathToFileURL(path.join(dir, 'page.gotmpl')).href;
+    const complete = helper.completeAction({ uri, text: '{{.User.}}', position: { line: 0, character: 7 } });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const queued = helper.parseTemplate({ uri, text: '<h1>{{.Title}}</h1>' });
+    await assert.rejects(() => complete, /timed out after 200ms/);
+    await assert.rejects(() => queued, /helper unavailable: helper request completeAction timed out after 200ms; restarting helper/);
+    // The timed-out child was killed and the next request starts a fresh helper.
+    const parsed = await helper.parseTemplate({ uri, text: '<h1>{{.Title}}</h1>' });
+    assert.deepEqual(parsed.actions, []);
+    const starts = fs.readFileSync(logPath, 'utf8').trim().split('\n');
+    assert.equal(starts.length, 2);
+  } finally {
+    await helper.dispose();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

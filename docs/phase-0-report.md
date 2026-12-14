@@ -37,7 +37,7 @@ The main caveat is corpus semantic coverage. The small official Go example resol
 
 - **Editor server:** `src/server/main.ts` creates the Volar server, TypeScript project, HTML/CSS/TypeScript services, and the template service plugin. It pins `positionEncoding` to UTF-16.
 - **Language plugin:** `src/server/languagePlugin.ts` handles `.gotmpl` and `.gohtml` and exposes TypeScript extra service scripts for embedded script/handler codes.
-- **Document graph:** `src/template/virtualCode.ts` creates a root `gotmpl` virtual code, a same-length masked HTML virtual code, extracted CSS documents (`<style>`, `style=`), script documents, and `on*` handler documents. Placeholder mappings disable completion, navigation, formatting, semantic features, and verification.
+- **Document graph:** `src/template/virtualCode.ts` creates a root `gotmpl` virtual code, a same-length masked HTML virtual code, extracted CSS documents (`<style>`, `style=`), script documents, and `on*` handler documents. Formatting is disabled on all mappings until a single template formatter owns requests; placeholder mappings also disable completion, navigation, semantic features, and verification.
 - **Template service:** `src/server/templateService.ts` routes completion inside actions to the Go helper and publishes helper parse diagnostics. Outside actions it returns no result so HTML/CSS/TypeScript services answer.
 - **Go helper:** `gohelper/` implements an NDJSON JSON-RPC 2.0 helper with a tolerant action scanner, UTF-16/byte conversion, static `ParseFiles`/`ParseGlob` call-site discovery, `go/types` dot lookup, and lazy project caching.
 - **Fixtures:** `fixtures/seam/` is the full-seam Go project (`page.gotmpl`, `page.gohtml`, `clean.gotmpl`, HTML probes, project-aware TypeScript imports, `tsconfig`). `fixtures/micro/` covers CRLF, emoji/CJK, edge actions, and nested branches.
@@ -57,10 +57,12 @@ Result on 2026-12-14:
 
 - TypeScript typecheck: pass.
 - Go tests: pass (`scan`, `position`, `project`, helper protocol).
-- TypeScript unit + LSP integration: **23 passing tests**, including 9 LSP vertical-slice subtests.
+- TypeScript unit + LSP integration: **28 passing tests**, including 10 LSP vertical-slice subtests.
 - Headless Neovim: **NEOVIM_TEST_OK**.
 
 The Neovim test starts the server with `node --import tsx ... --stdio`, opens `.gotmpl` and `.gohtml` files, asserts one `gohtml_lsp` client per buffer, asserts no `gopls` attachment, verifies UTF-16 positions on an emoji/CJK line, applies an action completion edit, and verifies TypeScript completion still works after the resulting incremental didChange.
+
+Regression coverage also asserts that formatting requests return no edits without crashing the server, non-event `on*`-prefixed attributes (`only`, `once`, `one`) do not become TypeScript handler documents, and a timed-out helper client kills the stuck helper and restarts it for the next request.
 
 ### 4.2 Completion evidence
 

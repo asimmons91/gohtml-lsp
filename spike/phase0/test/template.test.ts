@@ -132,6 +132,35 @@ test('analyzeTemplate masks HTML, extracts CSS/TS/handler docs, and disables pla
   assert.equal(generated[0][0], copiedOff);
 });
 
+test('only real HTML event-handler attributes become TypeScript handler documents', () => {
+  const doc = [
+    '<div only="not js" once="not js" one="not js" on="not js">',
+    '<button onclick="console.log(1)" onkeydown="console.log(2)">x</button>',
+    '</div>',
+  ].join('');
+  const analysis = analyzeTemplate(doc);
+  assert.equal(analysis.handlers.length, 2);
+  assert.deepEqual(analysis.handlers.map((h) => h.text), ['console.log(1)', 'console.log(2)']);
+});
+
+test('no Phase 0 mapping enables formatting', () => {
+  const doc = [
+    '<style>.a { color: {{.Color}}; }</style>',
+    '<p>{{.Title}}</p>',
+    '<button onclick="console.log({{.User}})">x</button>',
+    '<script>const u = {{.User}};</script>',
+  ].join('\n');
+  const analysis = analyzeTemplate(doc);
+  for (const spec of [analysis.html, ...analysis.styles, ...analysis.scripts, ...analysis.handlers]) {
+    assert.ok(spec.mappings.length > 0, `${spec.id} should have mappings`);
+    assert.ok(spec.mappings.every((mapping) => mapping.data.format === false), `${spec.id} should not enable formatting`);
+  }
+  const code = new GotmplVirtualCode(createSnapshot(doc));
+  for (const virtualCode of forEachEmbeddedCode(code)) {
+    assert.ok(virtualCode.mappings.every((mapping) => mapping.data.format === false));
+  }
+});
+
 test('virtual code exposes root and embedded language ids and updates cleanly', () => {
   const initial = '<h1>{{.Title}}</h1><style>.a { color: red; }</style><script>console.</script>';
   const code = new GotmplVirtualCode(createSnapshot(initial));

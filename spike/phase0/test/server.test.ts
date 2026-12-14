@@ -59,6 +59,16 @@ test('Phase 0 LSP vertical slice', async (t) => {
       client.didOpen(pageUri, 'gotmpl', pageText);
     });
 
+    await t.test('formatting request returns no edits and keeps the server alive', async () => {
+      const edits = await client.request<unknown[] | null>('textDocument/formatting', {
+        textDocument: { uri: pageUri },
+        options: { tabSize: 2, insertSpaces: true },
+      });
+      assert.ok(edits === null || edits.length === 0, `expected no formatting edits, got ${JSON.stringify(edits)}`);
+      const items = await client.completion(pageUri, posAtEndOfNeedle(pageText, '.User.}}', '.User.'.length));
+      assert.deepEqual(labels(items), ['Email', 'Name', 'Role']);
+    });
+
     await t.test('action completion uses real Go dot types and applies a valid host edit', async () => {
       const pos = posAtEndOfNeedle(pageText, '.User.}}', '.User.'.length);
       const items = await client.completion(pageUri, pos);

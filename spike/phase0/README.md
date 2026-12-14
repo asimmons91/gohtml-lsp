@@ -53,7 +53,7 @@ Manual server launch for a local client:
 node --import tsx src/server/main.ts --stdio
 ```
 
-The server expects the client to open `.gotmpl`/`.gohtml` with language id `gotmpl`. A minimal Neovim setup needs `get_language_id` to return `gotmpl` and must not attach gopls to template buffers.
+The server expects the client to open `.gotmpl`/`.gohtml` with language id `gotmpl`. A minimal Neovim setup needs `get_language_id` to return `gotmpl` and must not attach gopls to template buffers. `GOHTML_HELPER_BIN` overrides the helper binary path. Helper requests default to a 60,000 ms timeout (above the documented ~29 s corpus first-completion load) and can be overridden with `GOHTML_HELPER_TIMEOUT_MS`; a timed-out helper process is killed so the next request restarts cleanly.
 
 ## Layout
 
@@ -85,7 +85,7 @@ The helper protocol is newline-delimited JSON-RPC 2.0 over stdio with one object
 
 - Helper completion only supports direct dot expressions (`{{.User.}}`); block-keyword arguments and FuncMaps/template graphs are Phase 1 scope.
 - Call-site discovery supports static `ParseFiles`/`ParseGlob` patterns only. Dynamic paths, embedded-string templates, and `ParseFS` remain unresolved in the corpus.
-- Contextual escaping, full formatting, template `define`/`template` navigation, and custom delimiters are not implemented.
+- Contextual escaping, full formatting, template `define`/`template` navigation, and custom delimiters are not implemented. Formatting is disabled on all virtual mappings, so formatting requests safely return no edits rather than combining embedded HTML/CSS/TS edits.
 - `.html` is not auto-associated; Phase 0 targets `.gotmpl`/`.gohtml`.
 - The project-aware TypeScript path is proven on the fixture, not yet on large real projects.
 - Source-map edit validation is enforced by disabled placeholder mappings for completion; a dedicated edit validator and fuzz pass remain Gate 0 follow-ups.

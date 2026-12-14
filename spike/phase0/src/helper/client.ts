@@ -23,6 +23,8 @@ interface RpcResponse {
   error?: { code: number; message: string };
 }
 
+export const DEFAULT_HELPER_REQUEST_TIMEOUT_MS = 60_000;
+
 export interface HelperClientOptions {
   binPath: string;
   cwd?: string;
@@ -45,7 +47,7 @@ export class HelperClient {
   private disposed = false;
 
   constructor(private readonly options: HelperClientOptions) {
-    this.timeoutMs = options.requestTimeoutMs ?? 15_000;
+    this.timeoutMs = options.requestTimeoutMs ?? DEFAULT_HELPER_REQUEST_TIMEOUT_MS;
     this.log = options.log ?? ((message) => console.error(`[gohtml-helper-client] ${message}`));
   }
 
@@ -108,9 +110,9 @@ export class HelperClient {
         if (line.trim()) this.log(`helper: ${line}`);
       }
     });
-    child.on('error', (error) => this.handleExit(`spawn error: ${error.message}`));
+    child.on('error', (error) => this.handleExit(child, `spawn error: ${error.message}`));
     child.on('exit', (code, signal) => {
-      if (!this.disposed) this.handleExit(`helper exited code=${code} signal=${signal}`);
+      if (!this.disposed) this.handleExit(child, `helper exited code=${code} signal=${signal}`);
     });
   }
 
@@ -136,21 +138,45 @@ export class HelperClient {
     }
   }
 
-  private handleExit(reason: string): void {
-    if (!this.child) return;
-    this.log(reason);
-    this.child = undefined;
-    this.ready = undefined;
+  private closeLines(): void {
     try {
       this.lines?.close();
     } catch {
       // ignore
     }
     this.lines = undefined;
+  }
+
+  private rejectPending(reason: string): void {
     for (const [id, pending] of this.pending) {
       this.pending.delete(id);
       clearTimeout(pending.timer);
       pending.reject(new Error(`helper unavailable: ${reason}`));
+    }
+  }
+
+  private handleExit(child: ChildProcessWithoutNullStreams, reason: string): void {
+    // Ignore exit events from a helper we already replaced after a timeout.
+    if (this.child !== child) return;
+    this.log(reason);
+    this.child = undefined;
+    this.ready = undefined;
+    this.closeLines();
+    this.rejectPending(reason);
+  }
+
+  private restartHelper(reason: string): void {
+    const child = this.child;
+    if (!child) return;
+    this.log(reason);
+    this.child = undefined;
+    this.ready = undefined;
+    this.closeLines();
+    this.rejectPending(reason);
+    try {
+      child.kill();
+    } catch {
+      // ignore
     }
   }
 
@@ -163,8 +189,12 @@ export class HelperClient {
     const payload = JSON.stringify({ jsonrpc: '2.0', id, method, params });
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new Error(`helper request ${method} timed out after ${this.timeoutMs}ms`));
+        if (!this.pending.delete(id)) return;
+        const message = `helper request ${method} timed out after ${this.timeoutMs}ms`;
+        reject(new Error(message));
+        // The Go helper handles requests sequentially. Kill the stuck process so
+        // queued requests fail fast and the next request starts a clean one.
+        this.restartHelper(`${message}; restarting helper`);
       }, this.timeoutMs);
       timer.unref?.();
       this.pending.set(id, {
@@ -199,28 +229,28 @@ export class HelperClient {
     } finally {
       this.disposed = true;
       this.ready = undefined;
+      this.closeLines();
       try {
         child?.kill();
       } catch {
         // ignore
       }
       if (this.child === child) this.child = undefined;
-      for (const [id, pending] of this.pending) {
-        this.pending.delete(id);
-        clearTimeout(pending.timer);
-        pending.reject(new Error('helper client disposed'));
-      }
+      this.rejectPending('helper client disposed');
     }
   }
 
   kill(): void {
     this.disposed = true;
+    const child = this.child;
+    this.child = undefined;
+    this.ready = undefined;
+    this.closeLines();
+    this.rejectPending('helper client killed');
     try {
-      this.child?.kill();
+      child?.kill();
     } catch {
       // ignore
     }
-    this.child = undefined;
-    this.ready = undefined;
   }
 }

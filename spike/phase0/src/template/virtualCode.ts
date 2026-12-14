@@ -2,9 +2,12 @@ import type { CodeInformation, CodeMapping, IScriptSnapshot, VirtualCode } from 
 import { scanTemplateActions, type TemplateAction } from './scanner';
 import { scanHtml, type HtmlAttr, type HtmlRawBlock } from './htmlScan';
 
-export const ALL_ENABLED: CodeInformation = {
+// Formatting is deliberately disabled everywhere until one template formatter
+// owns the request; enabling it on embedded HTML/CSS/TS mappings lets Volar
+// combine overlapping edits and crash.
+export const ENABLED: CodeInformation = {
   completion: true,
-  format: true,
+  format: false,
   navigation: true,
   semantic: true,
   structure: true,
@@ -145,7 +148,7 @@ function buildCssDocument(
       const chunk = text.slice(piece.start, piece.end);
       generated += chunk;
       if (chunk.length > 0) {
-        mappings.push(makeMapping(piece.start, genStart, chunk.length, chunk.length, ALL_ENABLED));
+        mappings.push(makeMapping(piece.start, genStart, chunk.length, chunk.length, ENABLED));
       }
     } else {
       const placeholder = 'red';
@@ -231,7 +234,7 @@ function buildJsDocument(
       const chunk = text.slice(piece.start, piece.end);
       generated += chunk;
       if (chunk.length > 0) {
-        mappings.push(makeMapping(piece.start, genStart, chunk.length, chunk.length, ALL_ENABLED));
+        mappings.push(makeMapping(piece.start, genStart, chunk.length, chunk.length, ENABLED));
       }
       state = advanceJsState(state, chunk);
     } else {
@@ -255,6 +258,143 @@ function attrByValue(attrs: HtmlAttr[], text: string, name: string): string | un
   return undefined;
 }
 
+// HTML event handler content attributes are a fixed set. Do not treat other
+// attributes beginning with "on" (for example `only`, `once`, or `one`) as JS.
+const EVENT_HANDLER_ATTRIBUTES = new Set([
+  'onabort',
+  'onafterprint',
+  'onanimationcancel',
+  'onanimationend',
+  'onanimationiteration',
+  'onanimationstart',
+  'onauxclick',
+  'onbeforecopy',
+  'onbeforecut',
+  'onbeforeinput',
+  'onbeforematch',
+  'onbeforepaste',
+  'onbeforeprint',
+  'onbeforetoggle',
+  'onbeforeunload',
+  'onblur',
+  'oncancel',
+  'oncanplay',
+  'oncanplaythrough',
+  'onchange',
+  'onclick',
+  'onclose',
+  'oncommand',
+  'oncontextlost',
+  'oncontextmenu',
+  'oncontextrestored',
+  'oncopy',
+  'oncuechange',
+  'oncut',
+  'ondblclick',
+  'ondrag',
+  'ondragend',
+  'ondragenter',
+  'ondragleave',
+  'ondragover',
+  'ondragstart',
+  'ondrop',
+  'ondurationchange',
+  'onemptied',
+  'onencrypted',
+  'onended',
+  'onenterpictureinpicture',
+  'onerror',
+  'onfocus',
+  'onfocusin',
+  'onfocusout',
+  'onformdata',
+  'onfullscreenchange',
+  'onfullscreenerror',
+  'ongotpointercapture',
+  'onhashchange',
+  'oninput',
+  'oninvalid',
+  'onkeydown',
+  'onkeypress',
+  'onkeyup',
+  'onlanguagechange',
+  'onleavepictureinpicture',
+  'onload',
+  'onloadeddata',
+  'onloadedmetadata',
+  'onloadstart',
+  'onlostpointercapture',
+  'onmessage',
+  'onmessageerror',
+  'onmousedown',
+  'onmouseenter',
+  'onmouseleave',
+  'onmousemove',
+  'onmouseout',
+  'onmouseover',
+  'onmouseup',
+  'onoffline',
+  'ononline',
+  'onpagehide',
+  'onpagereveal',
+  'onpageshow',
+  'onpageswap',
+  'onpaste',
+  'onpause',
+  'onplay',
+  'onplaying',
+  'onpointercancel',
+  'onpointerdown',
+  'onpointerenter',
+  'onpointerleave',
+  'onpointermove',
+  'onpointerout',
+  'onpointerover',
+  'onpointerup',
+  'onpopstate',
+  'onprogress',
+  'onratechange',
+  'onreadystatechange',
+  'onrejectionhandled',
+  'onreset',
+  'onresize',
+  'onscroll',
+  'onscrollend',
+  'onsearch',
+  'onsecuritypolicyviolation',
+  'onseeked',
+  'onseeking',
+  'onselect',
+  'onselectionchange',
+  'onselectstart',
+  'onslotchange',
+  'onstalled',
+  'onstorage',
+  'onsubmit',
+  'onsuspend',
+  'ontimeupdate',
+  'ontoggle',
+  'ontouchcancel',
+  'ontouchend',
+  'ontouchmove',
+  'ontouchstart',
+  'ontransitioncancel',
+  'ontransitionend',
+  'ontransitionrun',
+  'ontransitionstart',
+  'onunhandledrejection',
+  'onunload',
+  'onvisibilitychange',
+  'onvolumechange',
+  'onwaiting',
+  'onwaitingforkey',
+  'onwebkitanimationend',
+  'onwebkitanimationiteration',
+  'onwebkitanimationstart',
+  'onwebkittransitionend',
+  'onwheel',
+]);
+
 /** Analyze a host template and produce all Phase 0 virtual documents and mappings. */
 export function analyzeTemplate(text: string): TemplateAnalysis {
   const actions = scanTemplateActions(text);
@@ -277,12 +417,12 @@ export function analyzeTemplate(text: string): TemplateAnalysis {
   cursor = 0;
   for (const action of actions) {
     if (action.start > cursor) {
-      htmlMappings.push(makeMapping(cursor, cursor, action.start - cursor, action.start - cursor, ALL_ENABLED));
+      htmlMappings.push(makeMapping(cursor, cursor, action.start - cursor, action.start - cursor, ENABLED));
     }
     cursor = Math.max(cursor, action.end);
   }
   if (cursor < text.length) {
-    htmlMappings.push(makeMapping(cursor, cursor, text.length - cursor, text.length - cursor, ALL_ENABLED));
+    htmlMappings.push(makeMapping(cursor, cursor, text.length - cursor, text.length - cursor, ENABLED));
   }
   const html: VirtualDocumentSpec = {
     id: 'html',
@@ -333,7 +473,7 @@ export function analyzeTemplate(text: string): TemplateAnalysis {
           STYLE_ATTR_SUFFIX,
         ),
       );
-    } else if (attr.name.startsWith('on')) {
+    } else if (EVENT_HANDLER_ATTRIBUTES.has(attr.name)) {
       handlers.push(buildJsDocument(text, attr.valueStart, attr.valueEnd, actions, `handler_${handlerCount++}`, 'typescript'));
     }
   }
@@ -382,7 +522,7 @@ export class GotmplVirtualCode implements VirtualCode {
 
   private rebuild(analysis: TemplateAnalysis): void {
     const length = this.snapshot.getLength();
-    this.mappings = [makeMapping(0, 0, length, length, ALL_ENABLED)];
+    this.mappings = [makeMapping(0, 0, length, length, ENABLED)];
     const specs: VirtualDocumentSpec[] = [
       analysis.html,
       ...analysis.styles,
