@@ -56,7 +56,7 @@ require('gohtml').setup({
 })
 ```
 
-Run `:checkhealth gohtml_lsp` to verify the embedded helper extraction/handshake, Go/gopls status, and diagnostics transport. See the README for platform details, cache/uninstall notes, and migration steps.
+Run `:checkhealth gohtml_lsp` to verify the embedded helper extraction/handshake, Go/gopls status, and diagnostics transport. See the [installation guide](https://github.com/{{REPOSITORY}}/blob/{{TAG}}/docs/install.md), [configuration reference](https://github.com/{{REPOSITORY}}/blob/{{TAG}}/docs/configuration.md), [usage guide](https://github.com/{{REPOSITORY}}/blob/{{TAG}}/docs/usage.md), and [troubleshooting guide](https://github.com/{{REPOSITORY}}/blob/{{TAG}}/docs/troubleshooting.md) for platform details, cache/uninstall notes, configuration, and migration steps.
 
 ### Release assets
 

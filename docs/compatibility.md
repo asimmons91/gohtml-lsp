@@ -29,7 +29,7 @@ Alpine/musl, BSD, and 32-bit targets are not supported in V1.1.
 ## Distribution support and signing
 
 - V1.1 is distributed from **GitHub Releases only** as six standalone executables plus `SHA256SUMS`, CycloneDX SBOM, and third-party notices. V1 server/helper tarballs and the `npm install` path are retired in V1.1; public npm publishing, Mason registry packages, and upstream nvim-lspconfig configs remain deferred.
-- The Neovim plugin is embedded in the executable; run `gohtml-lsp --extract-plugin <dir>` and configure Neovim manually as documented in [`packages/language-server/README.md`](../packages/language-server/README.md).
+- The Neovim plugin is embedded in the executable; run `gohtml-lsp --extract-plugin <dir>` and configure Neovim manually as documented in [`docs/install.md`](install.md) and [`packages/nvim/README.md`](../packages/nvim/README.md).
 - macOS executables/embedded Mach-O helpers are ad-hoc signed; Gatekeeper may require right-click Open or removing the quarantine attribute. Windows executables are unsigned and may show SmartScreen warnings. Verify checksums/attestations before running.
 - The embedded Go helper is extracted to a per-user cache keyed by app version/target/helper hash; overrides remain `helper.path` > `GOHTML_HELPER_BIN` > embedded helper > `PATH`.
 

@@ -33,7 +33,7 @@ Phase 4 implements the V1.1 single-binary distribution path on top of the V1 fea
 | Neovim health for packaged executable | `packages/nvim/lua/gohtml_lsp/health.lua` |
 | Release metadata/licensing | `scripts/release-inventory.mjs`, `scripts/generate-notices.mjs`, `scripts/generate-sbom.mjs`, `scripts/generate-release-notes.mjs`, `LICENSE`, `licenses/node/LICENSE` |
 | Workflows | `.github/workflows/ci.yml`, `.github/workflows/release.yml` |
-| Docs | `packages/language-server/README.md`, `docs/compatibility.md`, `docs/known-limitations.md`, `docs/release-checklist.md`, `docs/release-notes-template.md`, `docs/adr/0003-single-binary-distribution.md`, `.github/ISSUE_TEMPLATE/` |
+| Docs | `README.md`, `docs/install.md`, `docs/configuration.md`, `docs/usage.md`, `docs/troubleshooting.md`, `packages/language-server/README.md`, `packages/nvim/README.md`, `packages/nvim/doc/gohtml-lsp.txt`, `docs/compatibility.md`, `docs/known-limitations.md`, `docs/release-checklist.md`, `docs/release-notes-template.md`, `docs/adr/0003-single-binary-distribution.md`, `.github/ISSUE_TEMPLATE/` |
 
 ## 3. Spike and local verification evidence
 

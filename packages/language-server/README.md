@@ -2,6 +2,8 @@
 
 One self-contained editor executable for Go `html/template` buffers: Go template actions, embedded HTML, CSS, and project-aware TypeScript/JavaScript, with a native Go semantic helper. Each V1.1 executable embeds the stock Node 26 runtime, the compiled Volar/TypeScript server and runtime assets, the matching Go helper, and the Neovim plugin.
 
+New to gohtml-lsp? Start with the repository [README](../../README.md) and the [installation guide](../../docs/install.md), [configuration reference](../../docs/configuration.md), [usage guide](../../docs/usage.md), and [troubleshooting guide](../../docs/troubleshooting.md). This package README is the server/CLI summary; the repository guides cover platform setup and end-user workflows in detail.
+
 ## Install (GitHub Releases single executable)
 
 V1.1 replaces the V1 server/helper tarball and `npm install` flow. Public npm packages, Mason registry packages, and an upstream nvim-lspconfig entry are **not published**; configure Neovim manually as shown below.
@@ -98,10 +100,12 @@ gohtml-lsp --print-manifest
 ```
 
 - `--stdio` / `--config` are used by editors.
-- `--extract-plugin DIR` extracts the embedded Neovim plugin files plus the project `LICENSE`.
+- `--extract-plugin DIR` extracts the embedded Neovim plugin files (including plugin docs) plus the project `LICENSE`.
 - `--print-helper-path` extracts/reuses the embedded Go helper and prints its cache path.
 - `--print-manifest` prints embedded app/runtime/helper metadata JSON.
 - `--version` reports the V1.1 app version.
+
+See the [usage guide](../../docs/usage.md) for the full CLI and plugin command reference.
 
 ### Helper cache and overrides
 
@@ -123,7 +127,7 @@ V1 (Phase 3) used GitHub Release server/helper tarballs and `npm install --no-sa
 
 ## Configuration
 
-Project settings live in `.gohtml-lsp.json` at the workspace root. Precedence: CLI > `initializationOptions` > project file > `workspace/configuration` > defaults.
+Project settings live in `.gohtml-lsp.json` at the workspace root. Precedence: CLI > `initializationOptions` > project file > `workspace/configuration` > defaults. The current CLI's only configuration action is `--config`/`-c`, which selects the project config file path, so `initializationOptions` still overrides values from that file.
 
 ```json
 {
@@ -138,7 +142,7 @@ Project settings live in `.gohtml-lsp.json` at the workspace root. Precedence: C
 }
 ```
 
-`.html` is never enabled by default; add it explicitly to `templateExtensions` and opt in from the editor plugin. Custom delimiters can be set globally or per `templateSets` entry, and constant `.Delims(...)` calls are discovered automatically. Framework adapters detect Hugo, Gin, Echo, and Fiber conventions; `adapters.<name>.templateRoots`, `dataType`, and `disabled` provide conservative overrides. See [`docs/phase-2-requirements.md`](https://github.com/asimmons91/gohtml-lsp/blob/main/docs/phase-2-requirements.md) for the full schema and [`docs/phase-2-report.md`](https://github.com/asimmons91/gohtml-lsp/blob/main/docs/phase-2-report.md) for acceptance evidence.
+`.html` is never enabled by default; add it explicitly to `templateExtensions` and opt in from the editor plugin. Custom delimiters can be set globally or per `templateSets` entry, and constant `.Delims(...)` calls are discovered automatically. Framework adapters detect Hugo, Gin, Echo, and Fiber conventions; `adapters.<name>.templateRoots`, `dataType`, and `disabled` provide conservative overrides. See [Configuration](../../docs/configuration.md) for the full end-user schema and examples; acceptance evidence is in the [Phase 2 report](../../docs/phase-2-report.md).
 
 ## Runtime environment and compatibility
 
@@ -148,4 +152,4 @@ Project settings live in `.gohtml-lsp.json` at the workspace root. Precedence: C
 - Neovim: 0.11–0.13 (pull diagnostics on 0.12+, push fallback on 0.11).
 - Source development: Node 26.13.1+/npm and Go 1.27.4 as pinned in `mise.toml`.
 
-See the [compatibility matrix](https://github.com/asimmons91/gohtml-lsp/blob/main/docs/compatibility.md), [known limitations](https://github.com/asimmons91/gohtml-lsp/blob/main/docs/known-limitations.md), [release checklist](https://github.com/asimmons91/gohtml-lsp/blob/main/docs/release-checklist.md), and [Phase 4 requirements/report](https://github.com/asimmons91/gohtml-lsp/blob/main/docs/phase-4-requirements.md) on GitHub.
+See the [compatibility matrix](../../docs/compatibility.md), [known limitations](../../docs/known-limitations.md), [installation guide](../../docs/install.md), [usage guide](../../docs/usage.md), [troubleshooting guide](../../docs/troubleshooting.md), [release checklist](../../docs/release-checklist.md), [Phase 4 requirements](../../docs/phase-4-requirements.md), and [Phase 4 report](../../docs/phase-4-report.md).

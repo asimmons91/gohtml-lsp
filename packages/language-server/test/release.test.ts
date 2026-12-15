@@ -292,6 +292,13 @@ test('V1.1 documentation reflects single-binary distribution, plugin extraction,
   assert.ok(!/npm install --no-save \.\/gohtml-language-server/.test(readme), 'README must not present retired tarball install commands');
   assert.ok(!/curl -LO .*gohtml-language-server-/.test(readme), 'README must not present retired tarball download commands');
   assert.ok(!/templateExtensions = \[\]/.test(readme), 'README must not misuse gohtml-lsp templateExtensions for gopls exclusion');
+  const rootReadme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+  assert.match(rootReadme, /AI agents and opencode/i);
+  for (const doc of ['install.md', 'configuration.md', 'usage.md', 'troubleshooting.md']) {
+    assert.ok(fs.existsSync(path.join(ROOT, 'docs', doc)), `missing end-user doc: docs/${doc}`);
+  }
+  assert.ok(fs.existsSync(path.join(ROOT, 'packages', 'nvim', 'README.md')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'packages', 'nvim', 'doc', 'gohtml-lsp.txt')));
   const compatibility = fs.readFileSync(path.join(ROOT, 'docs', 'compatibility.md'), 'utf8');
   assert.match(compatibility, /26\.13\.1/);
   assert.match(compatibility, /1\.25.?1\.27/);
