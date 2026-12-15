@@ -106,11 +106,16 @@ local function locate(bufnr, needle, extra, last)
   fail('needle not found: ' .. needle)
 end
 
+local function buf_uri(bufnr)
+  if vim.uri and vim.uri.from_buf then return buf_uri(bufnr) end
+  return vim.uri_from_bufnr(bufnr)
+end
+
 local function make_position_params(bufnr, line0, byte_col)
   local line = vim.api.nvim_buf_get_lines(bufnr, line0, line0 + 1, false)[1] or ''
   if byte_col > #line then byte_col = #line end
   return {
-    textDocument = { uri = vim.uri.from_buf(bufnr) },
+    textDocument = { uri = buf_uri(bufnr) },
     position = { line = line0, character = vim.str_utfindex(line, 'utf-16', byte_col) },
   }
 end
@@ -342,17 +347,17 @@ local function main()
   assert_true(vim.fn.exists(':GohtmlRename') > 0, 'GohtmlRename command missing')
   assert_true(vim.fn.exists(':GohtmlCodeAction') > 0, 'GohtmlCodeAction command missing')
   local rename_resp = request_lsp(page_buf, 'textDocument/rename', {
-    textDocument = { uri = vim.uri.from_buf(page_buf) },
+    textDocument = { uri = buf_uri(page_buf) },
     position = make_position_params(page_buf, card_line, card_col).position,
     newName = 'panel',
   })
   assert_true(rename_resp ~= nil and rename_resp.changes ~= nil, 'template rename returned no changes: ' .. vim.inspect(rename_resp))
-  local symbols_resp = request_lsp(page_buf, 'textDocument/documentSymbol', { textDocument = { uri = vim.uri.from_buf(page_buf) } })
+  local symbols_resp = request_lsp(page_buf, 'textDocument/documentSymbol', { textDocument = { uri = buf_uri(page_buf) } })
   assert_true(type(symbols_resp) == 'table' and #symbols_resp > 0, 'document symbols missing')
-  local links_resp = request_lsp(page_buf, 'textDocument/documentLink', { textDocument = { uri = vim.uri.from_buf(page_buf) } })
+  local links_resp = request_lsp(page_buf, 'textDocument/documentLink', { textDocument = { uri = buf_uri(page_buf) } })
   assert_true(type(links_resp) == 'table' and #links_resp > 0, 'document links missing')
   local sig_resp = request_lsp(page_buf, 'textDocument/signatureHelp', {
-    textDocument = { uri = vim.uri.from_buf(page_buf) },
+    textDocument = { uri = buf_uri(page_buf) },
     position = make_position_params(page_buf, upper_line, upper_col).position,
   })
   assert_true(sig_resp ~= nil and type(sig_resp.signatures) == 'table', 'signature help missing')
@@ -364,7 +369,7 @@ local function main()
 
   local orphan_path = orphan_project_dir .. '/page.gotmpl'
   local orphan_buf = open_file(orphan_path, 'gotmpl')
-  local orphan_uri = vim.uri.from_buf(orphan_buf)
+  local orphan_uri = buf_uri(orphan_buf)
   local orphan_actions
   local orphan_ok = vim.wait(20000, function()
     local res = request_lsp(orphan_buf, 'textDocument/codeAction', {
