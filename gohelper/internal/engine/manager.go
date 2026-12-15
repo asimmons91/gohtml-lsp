@@ -194,11 +194,19 @@ func (m *Manager) Status(rootUri string) protocol.ProjectStatusResult {
 		// A status request alone should not start indexing.
 		return protocol.ProjectStatusResult{State: "unloaded", RootUri: fileURI(root)}
 	}
+	var adapterStatus map[string]string
+	if ws.Index != nil && len(ws.Index.AdapterStatus) > 0 {
+		adapterStatus = map[string]string{}
+		for k, v := range ws.Index.AdapterStatus {
+			adapterStatus[k] = v
+		}
+	}
 	return protocol.ProjectStatusResult{
 		State:             ws.State,
 		RootUri:           fileURI(ws.Root),
 		CandidatePackages: ws.CandidatePackages,
 		IndexedPackages:   ws.IndexedPackages,
 		Error:             ws.Error,
+		AdapterStatus:     adapterStatus,
 	}
 }

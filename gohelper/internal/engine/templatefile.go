@@ -107,11 +107,17 @@ func scanVarTokens(text string, start, end int) [][2]int {
 	return out
 }
 
-// parseTemplateFile parses a template document into actions, definitions,
-// calls, and lexical variable declarations.
+// parseTemplateFile parses a template document using the standard delimiters.
 func parseTemplateFile(path, text string) *TemplateFile {
+	return parseTemplateFileWithDelims(path, text, scan.DefaultDelimiters())
+}
+
+// parseTemplateFileWithDelims parses a template document into actions,
+// definitions, calls, and lexical variable declarations.
+func parseTemplateFileWithDelims(path, text string, delims scan.Delimiters) *TemplateFile {
 	path = filepath.Clean(path)
-	res := scan.Parse(text)
+	delims = delims.Normalize()
+	res := scan.ParseWithDelims(text, delims.Left, delims.Right)
 	tf := &TemplateFile{
 		Path:    path,
 		Text:    text,

@@ -75,16 +75,25 @@ function makeAction(
  * quoted strings, raw strings, rune literals, comments, trim markers, and
  * incomplete actions at EOF. It uses UTF-16 string indices, matching LSP and Volar.
  */
-export function scanTemplateActions(text: string): TemplateAction[] {
+export interface TemplateDelimiters {
+  left: string;
+  right: string;
+}
+
+const DEFAULT_DELIMITERS: TemplateDelimiters = { left: '{{', right: '}}' };
+
+export function scanTemplateActions(text: string, delimiters?: Partial<TemplateDelimiters>): TemplateAction[] {
+  const left = delimiters?.left || DEFAULT_DELIMITERS.left;
+  const right = delimiters?.right || DEFAULT_DELIMITERS.right;
   const out: TemplateAction[] = [];
   let i = 0;
-  while (i + 1 < text.length) {
-    if (text[i] !== '{' || text[i + 1] !== '{') {
+  while (i + left.length <= text.length) {
+    if (!text.startsWith(left, i)) {
       i++;
       continue;
     }
     const start = i;
-    let j = i + 2;
+    let j = i + left.length;
     if (j + 1 < text.length && text[j] === '-' && isSpace(text[j + 1])) j++;
 
     // Comment action: find */ first, then the next }}.
@@ -97,13 +106,13 @@ export function scanTemplateActions(text: string): TemplateAction[] {
         break;
       }
       const afterComment = closeComment + 2;
-      const closeAction = text.indexOf('}}', afterComment);
+      const closeAction = text.indexOf(right, afterComment);
       if (closeAction < 0) {
         out.push(makeAction(text, start, text.length, j, text.length, false));
         break;
       }
       const contentEnd = closeAction;
-      const end = contentEnd + 2;
+      const end = contentEnd + right.length;
       out.push(makeAction(text, start, end, j, contentEnd, true));
       i = end;
       continue;
@@ -128,8 +137,8 @@ export function scanTemplateActions(text: string): TemplateAction[] {
       }
       if (c === '"' || c === "'" || c === '`') {
         quote = c;
-      } else if (c === '}' && text[p + 1] === '}') {
-        endPos = p + 2;
+      } else if (text.startsWith(right, p)) {
+        endPos = p + right.length;
         contentEnd = p;
         break;
       }

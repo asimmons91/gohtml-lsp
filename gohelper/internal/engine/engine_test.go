@@ -180,7 +180,9 @@ func TestManagerFlow(t *testing.T) {
 func writeTempProject(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
-	files["go.mod"] = "module example.com/t\n\ngo 1.25.0\n"
+	if _, ok := files["go.mod"]; !ok {
+		files["go.mod"] = "module example.com/t\n\ngo 1.25.0\n"
+	}
 	for name, content := range files {
 		p := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -462,7 +464,7 @@ import (
 type PageData struct{ User struct{ Name string } }
 
 func main() {
-	name := "page.gotmpl"
+	name := os.Args[1]
 	tmpl := template.Must(template.ParseFiles(name))
 	_ = tmpl.Execute(os.Stdout, PageData{})
 }

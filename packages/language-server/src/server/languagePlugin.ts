@@ -3,7 +3,7 @@ import type { TypeScriptExtraServiceScript } from '@volar/typescript';
 import type * as ts from 'typescript';
 import type { URI } from 'vscode-uri';
 import { GotmplVirtualCode } from '../template/virtualCode';
-import { configAllowsExtension, type ConfigManager } from '../config';
+import { configAllowsExtension, delimitersForFile, type ConfigManager } from '../config';
 
 export const TEMPLATE_LANGUAGE_ID = 'gotmpl';
 export const DEFAULT_TEMPLATE_EXTENSIONS = ['.gotmpl', '.gohtml', '.tmpl'] as const;
@@ -38,12 +38,16 @@ export function createGotmplLanguagePlugin(options: LanguagePluginOptions = {}):
     },
     createVirtualCode(uri, _languageId, snapshot) {
       if (allows(uri.path)) {
-        return new GotmplVirtualCode(snapshot);
+        const config = options.config?.config;
+        const delimiters = config ? delimitersForFile(config, uri.fsPath, options.config!.rootPath) : undefined;
+        return new GotmplVirtualCode(snapshot, delimiters);
       }
       return undefined;
     },
-    updateVirtualCode(_uri, virtualCode, snapshot) {
-      virtualCode.update(snapshot);
+    updateVirtualCode(uri, virtualCode, snapshot) {
+      const config = options.config?.config;
+      const delimiters = config ? delimitersForFile(config, uri.fsPath, options.config!.rootPath) : undefined;
+      virtualCode.update(snapshot, delimiters);
       return virtualCode;
     },
     typescript: {

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/parser"
@@ -16,6 +17,9 @@ import (
 	"strings"
 
 	"golang.org/x/tools/go/packages"
+
+	"gohtml-lsp/gohelper/internal/adapters"
+	"gohtml-lsp/gohelper/internal/scan"
 )
 
 type templateVarInfo struct {
@@ -24,6 +28,7 @@ type templateVarInfo struct {
 	funcs           map[string]*FuncInfo
 	funcMapComplete bool
 	complete        bool
+	delimiters      scan.Delimiters
 }
 
 func newTemplateVarInfo() *templateVarInfo {
@@ -40,6 +45,7 @@ func (v *templateVarInfo) clone() *templateVarInfo {
 		funcs:           map[string]*FuncInfo{},
 		funcMapComplete: v.funcMapComplete,
 		complete:        v.complete,
+		delimiters:      v.delimiters,
 	}
 	for k, f := range v.funcs {
 		out.funcs[k] = f
@@ -80,14 +86,17 @@ func (r *resolvedFuncMap) clone() *resolvedFuncMap {
 }
 
 type packageIndexer struct {
-	root       string
-	cfg        WorkspaceConfig
-	pkg        *packages.Package
-	info       *types.Info
-	fset       *token.FileSet
-	finalVars  map[*types.Var]*templateVarInfo
-	finalFuncs map[*types.Var]*resolvedFuncMap
-	sites      []*Site
+	root            string
+	cfg             WorkspaceConfig
+	pkg             *packages.Package
+	info            *types.Info
+	fset            *token.FileSet
+	finalVars       map[*types.Var]*templateVarInfo
+	finalFuncs      map[*types.Var]*resolvedFuncMap
+	sites           []*Site
+	staticExprs     map[types.Object]ast.Expr
+	funcDecls       map[types.Object]*ast.FuncDecl
+	templateOrigins map[*types.Var]ast.Expr
 }
 
 func buildIndex(root string, cfg WorkspaceConfig) (*Index, error) {
@@ -109,6 +118,34 @@ func buildIndexContext(ctx context.Context, root string, cfg WorkspaceConfig) (*
 		SetByIdentifier: map[string]*TemplateSet{},
 	}
 	if len(dirs) == 0 {
+		// Adapter config dataTypes may still need package types even when no
+		// framework import appears in Go sources.
+		for _, adapter := range cfg.Adapters {
+			if strings.TrimSpace(adapter.DataType) != "" {
+				if _, err := os.Stat(filepath.Join(root, "go.mod")); err == nil {
+					dirs = append(dirs, ".")
+				}
+				break
+			}
+		}
+	} else {
+		for _, adapter := range cfg.Adapters {
+			if strings.TrimSpace(adapter.DataType) != "" {
+				if _, err := os.Stat(filepath.Join(root, "go.mod")); err == nil {
+					if !containsString(dirs, ".") {
+						dirs = append(dirs, ".")
+					}
+				}
+				break
+			}
+		}
+		sort.Strings(dirs)
+	}
+	if len(dirs) == 0 {
+		idx.discoverAdapterSets(nil)
+		idx.buildSetsFromSites()
+		idx.applyConfigOverrides()
+		idx.finalize()
 		return idx, nil
 	}
 	patterns := make([]string, 0, len(dirs))
@@ -134,6 +171,7 @@ func buildIndexContext(ctx context.Context, root string, cfg WorkspaceConfig) (*
 		idx.LoadErrors = append(idx.LoadErrors, "go/packages load: "+err.Error())
 		return idx, nil
 	}
+	var indexers []*packageIndexer
 	for _, pkg := range pkgs {
 		for _, e := range pkg.Errors {
 			idx.LoadErrors = append(idx.LoadErrors, e.Error())
@@ -148,7 +186,9 @@ func buildIndexContext(ctx context.Context, root string, cfg WorkspaceConfig) (*
 		pi := &packageIndexer{root: root, cfg: cfg, pkg: pkg, info: pkg.TypesInfo, fset: pkg.Fset}
 		pi.indexPackage()
 		idx.sites = append(idx.sites, pi.sites...)
+		indexers = append(indexers, pi)
 	}
+	idx.discoverAdapterSets(indexers)
 	idx.buildSetsFromSites()
 	idx.applyConfigOverrides()
 	idx.finalize()
@@ -201,8 +241,8 @@ func scanCandidateDirs(ctx context.Context, root string, cfg WorkspaceConfig) ([
 			if err != nil {
 				continue
 			}
-			if importPath == "html/template" || importPath == "text/template" {
-				dir := filepath.Dir(relSlash)
+			if importPath == "html/template" || importPath == "text/template" || adapters.IsFrameworkImport(importPath) {
+				dir := path.Dir(relSlash)
 				if dir == "" {
 					dir = "."
 				}
@@ -262,6 +302,272 @@ func isTemplateObject(obj types.Object, names ...string) bool {
 	return false
 }
 
+func (pi *packageIndexer) staticString(expr ast.Expr) (string, bool) {
+	return pi.evalStaticString(expr, 0)
+}
+
+func (pi *packageIndexer) evalStaticString(expr ast.Expr, depth int) (string, bool) {
+	if expr == nil || depth > 16 {
+		return "", false
+	}
+	expr = ast.Unparen(expr)
+	if s, ok := constString(pi.info, expr); ok {
+		return s, true
+	}
+	switch e := expr.(type) {
+	case *ast.BasicLit:
+		if e.Kind == token.STRING {
+			s, err := strconv.Unquote(e.Value)
+			return s, err == nil
+		}
+	case *ast.Ident:
+		if obj := pi.info.Uses[e]; obj != nil {
+			if rhs := pi.staticExprs[obj]; rhs != nil {
+				return pi.evalStaticString(rhs, depth+1)
+			}
+		}
+		if obj := pi.info.Defs[e]; obj != nil {
+			if rhs := pi.staticExprs[obj]; rhs != nil {
+				return pi.evalStaticString(rhs, depth+1)
+			}
+		}
+	case *ast.BinaryExpr:
+		if e.Op == token.ADD {
+			l, okL := pi.evalStaticString(e.X, depth+1)
+			r, okR := pi.evalStaticString(e.Y, depth+1)
+			if okL && okR {
+				return l + r, true
+			}
+		}
+	case *ast.CallExpr:
+		obj := calledObject(pi.info, e.Fun)
+		if obj == nil || obj.Pkg() == nil {
+			break
+		}
+		switch obj.Pkg().Path() + "." + obj.Name() {
+		case "fmt.Sprintf":
+			if len(e.Args) == 0 {
+				return "", false
+			}
+			format, ok := pi.evalStaticString(e.Args[0], depth+1)
+			if !ok {
+				return "", false
+			}
+			args := make([]any, 0, len(e.Args)-1)
+			for _, arg := range e.Args[1:] {
+				if s, ok := pi.evalStaticString(arg, depth+1); ok {
+					args = append(args, s)
+					continue
+				}
+				if i, ok := pi.staticInt(arg); ok {
+					args = append(args, i)
+					continue
+				}
+				return "", false
+			}
+			return fmt.Sprintf(format, args...), true
+		case "fmt.Sprint":
+			var b strings.Builder
+			for _, arg := range e.Args {
+				if s, ok := pi.evalStaticString(arg, depth+1); ok {
+					b.WriteString(s)
+				} else if i, ok := pi.staticInt(arg); ok {
+					fmt.Fprint(&b, i)
+				} else {
+					return "", false
+				}
+			}
+			return b.String(), true
+		case "strings.Join":
+			if len(e.Args) != 2 {
+				return "", false
+			}
+			items, ok := pi.evalStaticStringSlice(e.Args[0], depth+1)
+			if !ok {
+				return "", false
+			}
+			sep, ok := pi.evalStaticString(e.Args[1], depth+1)
+			if !ok {
+				return "", false
+			}
+			return strings.Join(items, sep), true
+		case "path.Join", "path/filepath.Join":
+			parts := make([]string, 0, len(e.Args))
+			for _, arg := range e.Args {
+				s, ok := pi.evalStaticString(arg, depth+1)
+				if !ok {
+					return "", false
+				}
+				parts = append(parts, s)
+			}
+			if obj.Pkg().Path() == "path" {
+				return path.Join(parts...), true
+			}
+			return filepath.Join(parts...), true
+		case "strconv.Itoa":
+			if len(e.Args) == 1 {
+				if i, ok := pi.staticInt(e.Args[0]); ok {
+					return strconv.Itoa(int(i)), true
+				}
+			}
+		}
+	case *ast.IndexExpr:
+		if m, ok := pi.evalStaticStringMap(e.X, depth+1); ok {
+			if key, ok := pi.evalStaticString(e.Index, depth+1); ok {
+				if value, exists := m[key]; exists {
+					return value, true
+				}
+			}
+		}
+	}
+	return "", false
+}
+
+func (pi *packageIndexer) staticInt(expr ast.Expr) (int64, bool) {
+	if tv, ok := pi.info.Types[expr]; ok && tv.Value != nil && tv.Value.Kind() == constant.Int {
+		if v, ok := constant.Int64Val(tv.Value); ok {
+			return v, true
+		}
+	}
+	return 0, false
+}
+
+func (pi *packageIndexer) evalStaticStringSlice(expr ast.Expr, depth int) ([]string, bool) {
+	expr = ast.Unparen(expr)
+	if comp, ok := expr.(*ast.CompositeLit); ok {
+		var out []string
+		for _, elt := range comp.Elts {
+			if kv, ok := elt.(*ast.KeyValueExpr); ok {
+				elt = kv.Value
+			}
+			s, ok := pi.evalStaticString(elt, depth+1)
+			if !ok {
+				return nil, false
+			}
+			out = append(out, s)
+		}
+		return out, len(out) > 0
+	}
+	return nil, false
+}
+
+func (pi *packageIndexer) evalStaticStringMap(expr ast.Expr, depth int) (map[string]string, bool) {
+	if depth > 16 {
+		return nil, false
+	}
+	expr = ast.Unparen(expr)
+	if id, ok := expr.(*ast.Ident); ok {
+		obj := pi.info.Uses[id]
+		if obj == nil {
+			obj = pi.info.Defs[id]
+		}
+		if obj != nil {
+			if rhs := pi.staticExprs[obj]; rhs != nil {
+				return pi.evalStaticStringMap(rhs, depth+1)
+			}
+		}
+		return nil, false
+	}
+	comp, ok := expr.(*ast.CompositeLit)
+	if !ok {
+		return nil, false
+	}
+	out := map[string]string{}
+	for _, elt := range comp.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			return nil, false
+		}
+		key, ok := pi.evalStaticString(kv.Key, depth+1)
+		if !ok {
+			return nil, false
+		}
+		val, ok := pi.evalStaticString(kv.Value, depth+1)
+		if !ok {
+			return nil, false
+		}
+		out[key] = val
+	}
+	return out, len(out) > 0
+}
+
+func (pi *packageIndexer) evalStaticStringBound(expr ast.Expr, bindings map[*types.Var]ast.Expr, depth int) (string, bool) {
+	if expr != nil && bindings != nil {
+		if id, ok := ast.Unparen(expr).(*ast.Ident); ok {
+			var obj types.Object
+			obj = pi.info.Uses[id]
+			if obj == nil {
+				obj = pi.info.Defs[id]
+			}
+			if v, ok := obj.(*types.Var); ok {
+				if bound, exists := bindings[v]; exists {
+					return pi.evalStaticStringBound(bound, nil, depth+1)
+				}
+			}
+		}
+	}
+	return pi.evalStaticString(expr, depth)
+}
+
+func (pi *packageIndexer) typeOfExprBound(expr ast.Expr, bindings map[*types.Var]ast.Expr, depth int) types.Type {
+	if expr == nil || depth > 8 {
+		return nil
+	}
+	if bindings != nil {
+		if id, ok := ast.Unparen(expr).(*ast.Ident); ok {
+			var obj types.Object = pi.info.Uses[id]
+			if obj == nil {
+				obj = pi.info.Defs[id]
+			}
+			if v, ok := obj.(*types.Var); ok {
+				if bound, exists := bindings[v]; exists {
+					return pi.typeOfExprBound(bound, nil, depth+1)
+				}
+			}
+		}
+	}
+	if t := pi.info.TypeOf(expr); t != nil {
+		return t
+	}
+	if lam, ok := ast.Unparen(expr).(*ast.FuncLit); ok && lam.Type.Results != nil {
+		return pi.info.TypeOf(lam)
+	}
+	return nil
+}
+
+func (pi *packageIndexer) bindingsForCall(call *ast.CallExpr, decl *ast.FuncDecl, obj types.Object) map[*types.Var]ast.Expr {
+	bindings := map[*types.Var]ast.Expr{}
+	if decl == nil || decl.Type.Params == nil {
+		return bindings
+	}
+	argIdx := 0
+	for _, field := range decl.Type.Params.List {
+		variadic := false
+		if _, ok := field.Type.(*ast.Ellipsis); ok {
+			variadic = true
+		}
+		for _, name := range field.Names {
+			v, ok := pi.info.Defs[name].(*types.Var)
+			if !ok {
+				continue
+			}
+			if variadic {
+				if argIdx < len(call.Args) {
+					// Bind to the first variadic argument when unambiguous.
+					bindings[v] = call.Args[argIdx]
+				}
+				argIdx = len(call.Args)
+				continue
+			}
+			if argIdx < len(call.Args) {
+				bindings[v] = call.Args[argIdx]
+			}
+			argIdx++
+		}
+	}
+	return bindings
+}
+
 func constString(info *types.Info, expr ast.Expr) (string, bool) {
 	if tv, ok := info.Types[expr]; ok && tv.Value != nil && tv.Value.Kind() == constant.String {
 		return constant.StringVal(tv.Value), true
@@ -290,7 +596,66 @@ func receiverVarObject(info *types.Info, expr ast.Expr) *types.Var {
 	return nil
 }
 
+func (pi *packageIndexer) recordStaticDefinitions() {
+	pi.staticExprs = map[types.Object]ast.Expr{}
+	pi.funcDecls = map[types.Object]*ast.FuncDecl{}
+	for _, file := range pi.pkg.Syntax {
+		for _, decl := range file.Decls {
+			switch d := decl.(type) {
+			case *ast.FuncDecl:
+				if obj := pi.info.Defs[d.Name]; obj != nil {
+					pi.funcDecls[obj] = d
+				}
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					vs, ok := spec.(*ast.ValueSpec)
+					if !ok {
+						continue
+					}
+					for i, name := range vs.Names {
+						obj := pi.info.Defs[name]
+						if obj == nil {
+							continue
+						}
+						switch {
+						case len(vs.Values) == len(vs.Names):
+							pi.staticExprs[obj] = vs.Values[i]
+						case len(vs.Values) == 1 && len(vs.Names) >= 1:
+							pi.staticExprs[obj] = vs.Values[0]
+						}
+					}
+				}
+			}
+		}
+	}
+	// Local constant/string assignments also participate in static lookup.
+	for _, file := range pi.pkg.Syntax {
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch node := n.(type) {
+			case *ast.AssignStmt:
+				if len(node.Rhs) == len(node.Lhs) {
+					for i, lhs := range node.Lhs {
+						if id, ok := lhs.(*ast.Ident); ok {
+							if obj := pi.info.Defs[id]; obj != nil {
+								pi.staticExprs[obj] = node.Rhs[i]
+							}
+						}
+					}
+				} else if len(node.Rhs) == 1 && len(node.Lhs) >= 1 {
+					if id, ok := node.Lhs[0].(*ast.Ident); ok {
+						if obj := pi.info.Defs[id]; obj != nil {
+							pi.staticExprs[obj] = node.Rhs[0]
+						}
+					}
+				}
+			}
+			return true
+		})
+	}
+}
+
 func (pi *packageIndexer) indexPackage() {
+	pi.recordStaticDefinitions()
 	// Rounds let package-level variables referenced before their declaration
 	// resolve without a full dependency graph.
 	prevVars := map[*types.Var]*templateVarInfo{}
@@ -412,51 +777,184 @@ func (pi *packageIndexer) indexPackage() {
 				return true
 			}
 			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			obj := calledObject(pi.info, call.Fun)
-			if !isTemplateObject(obj, "Execute", "ExecuteTemplate") {
-				return true
-			}
-			if pi.info.Selections[sel] == nil {
-				return true
-			}
-			recv := pi.extractTemplateExpr(sel.X, goDir, lookupVar, lookupFM)
-			if recv == nil || len(recv.files) == 0 {
-				return true
-			}
-			dataIdx := 1
-			if obj.Name() == "ExecuteTemplate" {
-				dataIdx = 2
-			}
-			if len(call.Args) <= dataIdx {
-				return true
-			}
-			rootType := pi.info.TypeOf(call.Args[dataIdx])
-			if rootType == nil {
-				return true
-			}
-			for _, f := range recv.files {
-				site := &Site{
-					File:            f,
-					GroupFiles:      append([]string(nil), recv.files...),
-					PrimaryFile:     recv.primaryFile,
-					GoFile:          pi.fset.Position(call.Pos()).Filename,
-					FuncName:        obj.Name(),
-					Pos:             pi.fset.Position(call.Pos()),
-					RootType:        rootType,
-					Pkg:             pi.pkg.Types,
-					Fset:            pi.fset,
-					Funcs:           recv.funcs,
-					FuncMapComplete: recv.funcMapComplete,
-					Complete:        recv.complete,
+			if ok {
+				obj := calledObject(pi.info, call.Fun)
+				if isTemplateObject(obj, "Execute", "ExecuteTemplate") && pi.info.Selections[sel] != nil {
+					recv := pi.extractTemplateExpr(sel.X, goDir, lookupVar, lookupFM)
+					if recv != nil && len(recv.files) > 0 {
+						dataIdx := 1
+						if obj.Name() == "ExecuteTemplate" {
+							dataIdx = 2
+						}
+						if len(call.Args) > dataIdx {
+							if rootType := pi.info.TypeOf(call.Args[dataIdx]); rootType != nil {
+								targetTemplate := ""
+								if obj.Name() == "ExecuteTemplate" && len(call.Args) >= 2 {
+									if name, ok := pi.staticString(call.Args[1]); ok {
+										targetTemplate = name
+									}
+								}
+								pi.addSitesForExecution(call, recv, rootType, targetTemplate)
+							}
+						}
+					}
+					return true
 				}
-				pi.sites = appendUniqueSite(pi.sites, site)
+			}
+			// Interprocedural wrapper/factory call sites.
+			obj := calledObject(pi.info, call.Fun)
+			if decl := pi.funcDecls[obj]; decl != nil && decl.Body != nil && !pi.isDirectTemplateCall(call) {
+				pi.expandWrapperCall(call, decl, goDir, lookupVar, lookupFM, nil, 0)
 			}
 			return true
 		})
 	}
+}
+
+func (pi *packageIndexer) isDirectTemplateCall(call *ast.CallExpr) bool {
+	if call == nil {
+		return false
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || pi.info.Selections[sel] == nil {
+		return false
+	}
+	obj := calledObject(pi.info, call.Fun)
+	if isTemplateObject(obj) {
+		return true
+	}
+	// Also skip calls into standard library functions.
+	return obj != nil && obj.Pkg() != nil && isTemplatePkg(obj.Pkg().Path())
+}
+
+func (pi *packageIndexer) addSitesForExecution(call *ast.CallExpr, recv *templateVarInfo, rootType types.Type, targetTemplate string) {
+	if recv == nil || len(recv.files) == 0 || rootType == nil {
+		return
+	}
+	pos := pi.fset.Position(call.Pos())
+	for _, f := range recv.files {
+		site := &Site{
+			File:            f,
+			GroupFiles:      append([]string(nil), recv.files...),
+			PrimaryFile:     recv.primaryFile,
+			GoFile:          pos.Filename,
+			FuncName:        "Execute",
+			Pos:             pos,
+			RootType:        rootType,
+			Pkg:             pi.pkg.Types,
+			Fset:            pi.fset,
+			Funcs:           recv.funcs,
+			FuncMapComplete: recv.funcMapComplete,
+			Complete:        recv.complete,
+			TargetTemplate:  targetTemplate,
+			Delimiters:      recv.delimiters.Normalize(),
+		}
+		pi.sites = appendUniqueSite(pi.sites, site)
+	}
+}
+
+func substituteBoundExpr(expr ast.Expr, bindings map[*types.Var]ast.Expr, info *types.Info) ast.Expr {
+	if expr == nil || bindings == nil {
+		return expr
+	}
+	if id, ok := ast.Unparen(expr).(*ast.Ident); ok {
+		var obj types.Object = info.Uses[id]
+		if obj == nil {
+			obj = info.Defs[id]
+		}
+		if v, ok := obj.(*types.Var); ok {
+			if bound, exists := bindings[v]; exists {
+				return bound
+			}
+		}
+	}
+	return expr
+}
+
+// expandWrapperCall instantiates template Execute/ExecuteTemplate calls found
+// in a local wrapper function with the wrapper call's arguments bound.
+func (pi *packageIndexer) expandWrapperCall(call *ast.CallExpr, decl *ast.FuncDecl, goDir string, lookupVar func(*types.Var) *templateVarInfo, lookupFM func(*types.Var) *resolvedFuncMap, outerBindings map[*types.Var]ast.Expr, depth int) {
+	if depth > 4 || decl == nil || decl.Body == nil {
+		return
+	}
+	bindings := pi.bindingsForCall(call, decl, nil)
+	if len(outerBindings) > 0 {
+		for v, bound := range bindings {
+			bindings[v] = substituteBoundExpr(bound, outerBindings, pi.info)
+		}
+	}
+	pos := pi.fset.Position(call.Pos())
+	var walk func(n ast.Node)
+	walk = func(n ast.Node) {
+		if n == nil {
+			return
+		}
+		ast.Inspect(n, func(node ast.Node) bool {
+			if node == nil {
+				return false
+			}
+			if fl, ok := node.(*ast.FuncLit); ok {
+				_ = fl
+				return false
+			}
+			innerCall, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := innerCall.Fun.(*ast.SelectorExpr)
+			if ok {
+				obj := calledObject(pi.info, innerCall.Fun)
+				if isTemplateObject(obj, "Execute", "ExecuteTemplate") && pi.info.Selections[sel] != nil {
+					recv := pi.extractTemplateExprBound(sel.X, goDir, lookupVar, lookupFM, bindings, depth+1)
+					dataIdx := 1
+					if obj.Name() == "ExecuteTemplate" {
+						dataIdx = 2
+					}
+					if recv != nil && len(recv.files) > 0 && len(innerCall.Args) > dataIdx {
+						rootType := pi.typeOfExprBound(innerCall.Args[dataIdx], bindings, 0)
+						if rootType == nil {
+							rootType = pi.info.TypeOf(innerCall.Args[dataIdx])
+						}
+						if rootType != nil {
+							targetTemplate := ""
+							if obj.Name() == "ExecuteTemplate" && len(innerCall.Args) >= 2 {
+								if name, ok := pi.evalStaticStringBound(innerCall.Args[1], bindings, 0); ok {
+									targetTemplate = name
+								}
+							}
+							// Use the outer call position so multiple wrapper call sites stay distinct.
+							for _, f := range recv.files {
+								site := &Site{
+									File:            f,
+									GroupFiles:      append([]string(nil), recv.files...),
+									PrimaryFile:     recv.primaryFile,
+									GoFile:          pos.Filename,
+									FuncName:        obj.Name(),
+									Pos:             pos,
+									RootType:        rootType,
+									Pkg:             pi.pkg.Types,
+									Fset:            pi.fset,
+									Funcs:           recv.funcs,
+									FuncMapComplete: recv.funcMapComplete,
+									Complete:        recv.complete,
+									TargetTemplate:  targetTemplate,
+									Delimiters:      recv.delimiters.Normalize(),
+								}
+								pi.sites = appendUniqueSite(pi.sites, site)
+							}
+						}
+					}
+					return true
+				}
+			}
+			// Nested wrapper call: substitute outer bindings and recurse.
+			if innerDecl := pi.funcDecls[calledObject(pi.info, innerCall.Fun)]; innerDecl != nil && innerDecl.Body != nil && innerCall != call {
+				pi.expandWrapperCall(innerCall, innerDecl, goDir, lookupVar, lookupFM, bindings, depth+1)
+			}
+			return true
+		})
+	}
+	walk(decl.Body)
 }
 
 func appendUniqueSite(list []*Site, s *Site) []*Site {
@@ -483,6 +981,10 @@ func (pi *packageIndexer) recordTemplateVar(lhs *ast.Ident, rhs ast.Expr, goDir 
 	}
 	info := pi.extractTemplateExpr(rhs, goDir, lookupVar, lookupFM)
 	if info != nil {
+		if pi.templateOrigins == nil {
+			pi.templateOrigins = map[*types.Var]ast.Expr{}
+		}
+		pi.templateOrigins[v] = rhs
 		curVars[v] = info
 	}
 }
@@ -496,7 +998,8 @@ func (pi *packageIndexer) looksLikeTemplateExpr(expr ast.Expr, lookupVar func(*t
 		}
 		switch node := n.(type) {
 		case *ast.CallExpr:
-			if obj := calledObject(pi.info, node.Fun); isTemplateObject(obj) {
+			obj := calledObject(pi.info, node.Fun)
+			if isTemplateObject(obj) || pi.callReturnsTemplate(obj) {
 				found = true
 				return false
 			}
@@ -513,6 +1016,25 @@ func (pi *packageIndexer) looksLikeTemplateExpr(expr ast.Expr, lookupVar func(*t
 	}
 	t := pi.info.TypeOf(expr)
 	return isTemplateType(t)
+}
+
+func (pi *packageIndexer) callReturnsTemplate(obj types.Object) bool {
+	fn, ok := obj.(*types.Func)
+	if !ok || fn == nil {
+		return false
+	}
+	sig, ok := fn.Type().(*types.Signature)
+	if !ok || sig.Results().Len() == 0 {
+		return false
+	}
+	t := sig.Results().At(0).Type()
+	if isTemplateType(t) {
+		return true
+	}
+	if ptr, ok := t.(*types.Pointer); ok && isTemplateType(ptr) {
+		return true
+	}
+	return false
 }
 
 func isTemplateType(t types.Type) bool {
@@ -543,12 +1065,34 @@ func isFuncMapType(t types.Type) bool {
 }
 
 func (pi *packageIndexer) extractTemplateExpr(expr ast.Expr, goDir string, lookupVar func(*types.Var) *templateVarInfo, lookupFM func(*types.Var) *resolvedFuncMap) *templateVarInfo {
+	return pi.extractTemplateExprBound(expr, goDir, lookupVar, lookupFM, nil, 0)
+}
+
+func (pi *packageIndexer) extractTemplateExprBound(expr ast.Expr, goDir string, lookupVar func(*types.Var) *templateVarInfo, lookupFM func(*types.Var) *resolvedFuncMap, bindings map[*types.Var]ast.Expr, depth int) *templateVarInfo {
+	if expr == nil || depth > 10 {
+		return nil
+	}
 	expr = ast.Unparen(expr)
 	switch e := expr.(type) {
 	case *ast.Ident:
+		if bindings != nil {
+			if v, ok := pi.info.Uses[e].(*types.Var); ok {
+				if bound, exists := bindings[v]; exists {
+					return pi.extractTemplateExprBound(bound, goDir, lookupVar, lookupFM, nil, depth+1)
+				}
+			}
+		}
 		if v := varObject(pi.info, e); v != nil {
-			if info := lookupVar(v); info != nil {
-				return info.clone()
+			cached := lookupVar(v)
+			if bindings != nil && pi.templateOrigins != nil {
+				if origin := pi.templateOrigins[v]; origin != nil {
+					if fresh := pi.extractTemplateExprBound(origin, goDir, lookupVar, lookupFM, bindings, depth+1); fresh != nil && (len(fresh.files) > 0 || cached == nil) {
+						return fresh
+					}
+				}
+			}
+			if cached != nil {
+				return cached.clone()
 			}
 			// A variable typed as *template.Template without a tracked origin is partial.
 			if isTemplateType(pi.info.TypeOf(e)) {
@@ -562,12 +1106,30 @@ func (pi *packageIndexer) extractTemplateExpr(expr ast.Expr, goDir string, looku
 		sel, isSel := e.Fun.(*ast.SelectorExpr)
 		obj := calledObject(pi.info, e.Fun)
 		if !isTemplateObject(obj) {
+			// Factory/helper function returning a template value.
+			if fnDecl, ok := pi.funcDecls[obj]; ok && fnDecl != nil && fnDecl.Body != nil {
+				bound := pi.bindingsForCall(e, fnDecl, obj)
+				if len(bindings) > 0 {
+					merged := make(map[*types.Var]ast.Expr, len(bound)+len(bindings))
+					for k, v := range bindings {
+						merged[k] = v
+					}
+					for k, v := range bound {
+						merged[k] = substituteBoundExpr(v, bindings, pi.info)
+					}
+					bound = merged
+				}
+				result := pi.resolveTemplateFactory(fnDecl, goDir, lookupVar, lookupFM, bound, depth+1)
+				if result != nil {
+					return result
+				}
+			}
 			return nil
 		}
 		isMethod := isSel && pi.info.Selections[sel] != nil
 		base := newTemplateVarInfo()
 		if isMethod {
-			base = pi.extractTemplateExpr(sel.X, goDir, lookupVar, lookupFM)
+			base = pi.extractTemplateExprBound(sel.X, goDir, lookupVar, lookupFM, bindings, depth+1)
 			if base == nil {
 				base = newTemplateVarInfo()
 				base.complete = false
@@ -576,19 +1138,32 @@ func (pi *packageIndexer) extractTemplateExpr(expr ast.Expr, goDir string, looku
 		switch obj.Name() {
 		case "Must":
 			if len(e.Args) > 0 {
-				return pi.extractTemplateExpr(e.Args[0], goDir, lookupVar, lookupFM)
+				return pi.extractTemplateExprBound(e.Args[0], goDir, lookupVar, lookupFM, bindings, depth+1)
 			}
 			return nil
 		case "New":
 			return base
 		case "Clone":
 			return base
+		case "Delims":
+			if len(e.Args) >= 2 {
+				left, okL := pi.evalStaticStringBound(e.Args[0], bindings, depth+1)
+				right, okR := pi.evalStaticStringBound(e.Args[1], bindings, depth+1)
+				if okL && okR && left != "" && right != "" && left != right {
+					base.delimiters = scan.Delimiters{Left: left, Right: right}
+				} else {
+					base.complete = false
+				}
+			} else {
+				base.complete = false
+			}
+			return base
 		case "Funcs":
 			if len(e.Args) == 0 {
 				base.funcMapComplete = false
 				return base
 			}
-			fm := pi.resolveFuncMapExpr(e.Args[0], goDir, lookupFM)
+			fm := pi.resolveFuncMapExprBound(e.Args[0], goDir, lookupFM, bindings, depth+1)
 			if fm == nil || !fm.complete {
 				base.funcMapComplete = false
 			}
@@ -599,7 +1174,7 @@ func (pi *packageIndexer) extractTemplateExpr(expr ast.Expr, goDir string, looku
 			}
 			return base
 		case "ParseFiles":
-			files, ok := pi.parseFilesArgs(e.Args, goDir)
+			files, ok := pi.parseFilesArgsBound(e.Args, goDir, bindings, depth+1)
 			if !ok || len(files) == 0 {
 				base.complete = false
 			}
@@ -611,7 +1186,7 @@ func (pi *packageIndexer) extractTemplateExpr(expr ast.Expr, goDir string, looku
 			}
 			return base
 		case "ParseGlob":
-			files, ok := pi.parseGlobArgs(e.Args, goDir)
+			files, ok := pi.parseGlobArgsBound(e.Args, goDir, bindings, depth+1)
 			if !ok || len(files) == 0 {
 				base.complete = false
 			}
@@ -620,7 +1195,7 @@ func (pi *packageIndexer) extractTemplateExpr(expr ast.Expr, goDir string, looku
 			}
 			return base
 		case "ParseFS":
-			files, ok := pi.parseFSArgs(e.Args, goDir)
+			files, ok := pi.parseFSArgsBound(e.Args, goDir, bindings, depth+1)
 			if !ok || len(files) == 0 {
 				base.complete = false
 			}
@@ -645,6 +1220,82 @@ func (pi *packageIndexer) extractTemplateExpr(expr ast.Expr, goDir string, looku
 	}
 }
 
+func mergeTemplateInfo(a, b *templateVarInfo) *templateVarInfo {
+	if a == nil {
+		return b
+	}
+	if b == nil {
+		return a
+	}
+	out := a.clone()
+	for _, f := range b.files {
+		out.addFile(f, out.primaryFile == "")
+	}
+	for k, v := range b.funcs {
+		out.funcs[k] = v
+	}
+	out.funcMapComplete = out.funcMapComplete && b.funcMapComplete
+	out.complete = out.complete && b.complete
+	if out.delimiters.Left == "" || out.delimiters.Right == "" {
+		out.delimiters = b.delimiters
+	} else if b.delimiters.Left != "" && b.delimiters.Left != out.delimiters.Left || b.delimiters.Right != "" && b.delimiters.Right != out.delimiters.Right {
+		out.complete = false
+	}
+	return out
+}
+
+// resolveTemplateFactory evaluates return expressions of a local helper or
+// factory function with its parameters bound to the call arguments.
+func (pi *packageIndexer) resolveTemplateFactory(decl *ast.FuncDecl, goDir string, lookupVar func(*types.Var) *templateVarInfo, lookupFM func(*types.Var) *resolvedFuncMap, bindings map[*types.Var]ast.Expr, depth int) *templateVarInfo {
+	var result *templateVarInfo
+	foundReturn := false
+	ast.Inspect(decl.Body, func(n ast.Node) bool {
+		if n == nil {
+			return false
+		}
+		switch node := n.(type) {
+		case *ast.FuncLit:
+			// Do not descend into nested closures.
+			return false
+		case *ast.ReturnStmt:
+			if len(node.Results) == 0 {
+				return true
+			}
+			foundReturn = true
+			expr := node.Results[0]
+			info := pi.extractTemplateExprBound(expr, goDir, lookupVar, lookupFM, bindings, depth+1)
+			if info == nil {
+				if isTemplateType(pi.info.TypeOf(expr)) || isTemplateType(pi.typeOfExprBound(expr, bindings, 0)) {
+					info = newTemplateVarInfo()
+					info.complete = false
+				}
+			}
+			if info != nil {
+				result = mergeTemplateInfo(result, info)
+			}
+		}
+		return true
+	})
+	if result == nil && foundReturn {
+		return nil
+	}
+	if result != nil && !isTemplateType(pi.typeOfExprFromDecl(decl)) {
+		// Still return: local helper may return template directly.
+	}
+	return result
+}
+
+func (pi *packageIndexer) typeOfExprFromDecl(decl *ast.FuncDecl) types.Type {
+	if decl == nil || decl.Type.Results == nil || len(decl.Type.Results.List) == 0 {
+		return nil
+	}
+	field := decl.Type.Results.List[0]
+	if id, ok := field.Type.(*ast.Ident); ok {
+		return pi.info.TypeOf(id)
+	}
+	return pi.info.TypeOf(field.Type)
+}
+
 func (pi *packageIndexer) recordStatementMutation(call *ast.CallExpr, goDir string, lookupVar func(*types.Var) *templateVarInfo, lookupFM func(*types.Var) *resolvedFuncMap, curVars map[*types.Var]*templateVarInfo) {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok || pi.info.Selections[sel] == nil {
@@ -655,7 +1306,7 @@ func (pi *packageIndexer) recordStatementMutation(call *ast.CallExpr, goDir stri
 		return
 	}
 	switch obj.Name() {
-	case "ParseFiles", "ParseGlob", "ParseFS", "Funcs":
+	case "ParseFiles", "ParseGlob", "ParseFS", "Funcs", "Delims":
 	default:
 		return
 	}
@@ -704,6 +1355,18 @@ func (pi *packageIndexer) recordStatementMutation(call *ast.CallExpr, goDir stri
 		for i, f := range files {
 			base.addFile(f, base.primaryFile == "" && i == 0)
 		}
+	case "Delims":
+		if len(call.Args) >= 2 {
+			left, okL := pi.staticString(call.Args[0])
+			right, okR := pi.staticString(call.Args[1])
+			if okL && okR && left != "" && right != "" && left != right && !strings.ContainsAny(left+right, " \t\r\n") {
+				base.delimiters = scan.Delimiters{Left: left, Right: right}
+			} else {
+				base.complete = false
+			}
+		} else {
+			base.complete = false
+		}
 	case "Funcs":
 		if len(call.Args) == 0 {
 			base.funcMapComplete = false
@@ -723,10 +1386,14 @@ func (pi *packageIndexer) recordStatementMutation(call *ast.CallExpr, goDir stri
 }
 
 func (pi *packageIndexer) parseFilesArgs(args []ast.Expr, goDir string) ([]string, bool) {
+	return pi.parseFilesArgsBound(args, goDir, nil, 0)
+}
+
+func (pi *packageIndexer) parseFilesArgsBound(args []ast.Expr, goDir string, bindings map[*types.Var]ast.Expr, depth int) ([]string, bool) {
 	var files []string
 	okAll := true
 	for _, arg := range args {
-		s, ok := constString(pi.info, arg)
+		s, ok := pi.evalStaticStringBound(arg, bindings, depth+1)
 		if !ok {
 			okAll = false
 			continue
@@ -762,10 +1429,14 @@ func (pi *packageIndexer) resolveRelativeTemplatePath(goDir, p string) string {
 }
 
 func (pi *packageIndexer) parseGlobArgs(args []ast.Expr, goDir string) ([]string, bool) {
+	return pi.parseGlobArgsBound(args, goDir, nil, 0)
+}
+
+func (pi *packageIndexer) parseGlobArgsBound(args []ast.Expr, goDir string, bindings map[*types.Var]ast.Expr, depth int) ([]string, bool) {
 	if len(args) == 0 {
 		return nil, false
 	}
-	pattern, ok := constString(pi.info, args[0])
+	pattern, ok := pi.evalStaticStringBound(args[0], bindings, depth+1)
 	if !ok {
 		return nil, false
 	}
@@ -797,6 +1468,10 @@ func (pi *packageIndexer) parseGlobArgs(args []ast.Expr, goDir string) ([]string
 }
 
 func (pi *packageIndexer) parseFSArgs(args []ast.Expr, goDir string) ([]string, bool) {
+	return pi.parseFSArgsBound(args, goDir, nil, 0)
+}
+
+func (pi *packageIndexer) parseFSArgsBound(args []ast.Expr, goDir string, bindings map[*types.Var]ast.Expr, depth int) ([]string, bool) {
 	if len(args) < 2 {
 		return nil, false
 	}
@@ -804,7 +1479,7 @@ func (pi *packageIndexer) parseFSArgs(args []ast.Expr, goDir string) ([]string, 
 	var patterns []string
 	okAll := true
 	for _, arg := range args[1:] {
-		s, ok := constString(pi.info, arg)
+		s, ok := pi.evalStaticStringBound(arg, bindings, depth+1)
 		if !ok {
 			okAll = false
 			continue
@@ -842,7 +1517,7 @@ func (pi *packageIndexer) parseFSArgs(args []ast.Expr, goDir string) ([]string, 
 	// os.DirFS("dir") with constant directory.
 	if call, ok := fsExpr.(*ast.CallExpr); ok {
 		if obj := calledObject(pi.info, call.Fun); obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == "os" && obj.Name() == "DirFS" && len(call.Args) == 1 {
-			if dir, ok := constString(pi.info, call.Args[0]); ok {
+			if dir, ok := pi.evalStaticStringBound(call.Args[0], bindings, depth+1); ok {
 				base := dir
 				if !filepath.IsAbs(base) {
 					base = filepath.Join(goDir, filepath.FromSlash(base))
@@ -933,7 +1608,20 @@ func filesUnderDirectoryPattern(base, pattern string) []string {
 }
 
 func (pi *packageIndexer) resolveFuncMapExpr(expr ast.Expr, goDir string, lookupFM func(*types.Var) *resolvedFuncMap) *resolvedFuncMap {
+	return pi.resolveFuncMapExprBound(expr, goDir, lookupFM, nil, 0)
+}
+
+func (pi *packageIndexer) resolveFuncMapExprBound(expr ast.Expr, goDir string, lookupFM func(*types.Var) *resolvedFuncMap, bindings map[*types.Var]ast.Expr, depth int) *resolvedFuncMap {
 	expr = ast.Unparen(expr)
+	if bindings != nil {
+		if id, ok := expr.(*ast.Ident); ok {
+			if v, ok := pi.info.Uses[id].(*types.Var); ok {
+				if bound, exists := bindings[v]; exists {
+					return pi.resolveFuncMapExprBound(bound, goDir, lookupFM, nil, depth+1)
+				}
+			}
+		}
+	}
 	switch e := expr.(type) {
 	case *ast.Ident:
 		if v := varObject(pi.info, e); v != nil {
@@ -950,7 +1638,7 @@ func (pi *packageIndexer) resolveFuncMapExpr(expr ast.Expr, goDir string, lookup
 				res.complete = false
 				continue
 			}
-			key, ok := constString(pi.info, kv.Key)
+			key, ok := pi.staticString(kv.Key)
 			if !ok {
 				res.complete = false
 				continue
@@ -982,6 +1670,344 @@ func (pi *packageIndexer) resolveFuncMapExpr(expr ast.Expr, goDir string, lookup
 	}
 }
 
+type adapterTemplateSource struct {
+	adapter string
+	dirs    []string
+	files   []string
+}
+
+func adapterSettings(cfg WorkspaceConfig, name string) adapters.Settings {
+	st, ok := cfg.Adapters[name]
+	if !ok {
+		return adapters.Settings{}
+	}
+	out := adapters.Settings{
+		Disabled:      st.Disabled,
+		TemplateRoots: append([]string(nil), st.TemplateRoots...),
+		LayoutDirs:    append([]string(nil), st.LayoutDirs...),
+		PartialDirs:   append([]string(nil), st.PartialDirs...),
+		DataType:      st.DataType,
+	}
+	return out
+}
+
+func receiverNamedType(info *types.Info, expr ast.Expr) (pkgPath, typeName string) {
+	t := info.TypeOf(expr)
+	if t == nil {
+		return "", ""
+	}
+	for {
+		switch u := t.(type) {
+		case *types.Pointer:
+			t = u.Elem()
+		case *types.Named:
+			obj := u.Obj()
+			if obj != nil && obj.Pkg() != nil {
+				return obj.Pkg().Path(), obj.Name()
+			}
+			return "", ""
+		case *types.Alias:
+			t = types.Unalias(u)
+		default:
+			named, ok := t.(interface{ Obj() *types.TypeName })
+			if ok && named.Obj() != nil && named.Obj().Pkg() != nil {
+				return named.Obj().Pkg().Path(), named.Obj().Name()
+			}
+			return "", ""
+		}
+	}
+}
+
+func (idx *Index) discoverAdapterSets(indexers []*packageIndexer) {
+	settingsFor := func(name string) adapters.Settings { return adapterSettings(idx.Config, name) }
+	if idx.AdapterStatus == nil {
+		idx.AdapterStatus = map[string]string{}
+	}
+	for _, name := range []string{adapters.Hugo, adapters.Gin, adapters.Echo, adapters.Fiber} {
+		if settingsFor(name).Disabled {
+			idx.AdapterStatus[name] = "disabled by config"
+		}
+	}
+	adapterFiles := map[string][]string{}
+	var adapterSites []*Site
+	// Collect framework loader calls and render calls from loaded Go packages.
+	for _, pi := range indexers {
+		goDir := filepath.Dir(pi.fset.Position(pi.pkg.Syntax[0].Pos()).Filename)
+		loaderPatterns := map[string][]string{}
+		var renderCalls []struct {
+			adapter   string
+			name      string
+			dataType  types.Type
+			pos       token.Position
+			hasData   bool
+			ambiguous bool
+		}
+		for _, file := range pi.pkg.Syntax {
+			ast.Inspect(file, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				sel, ok := call.Fun.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				obj := calledObject(pi.info, call.Fun)
+				if obj == nil || obj.Pkg() == nil {
+					return true
+				}
+				importPath := obj.Pkg().Path()
+				adapter := adapters.NamedAdapter(importPath)
+				if adapter == "" && obj.Pkg().Name() != "html" && obj.Pkg().Name() != "template" {
+					return true
+				}
+				// Render calls: use the method's package and receiver type.
+				recvPath, recvType := receiverNamedType(pi.info, sel.X)
+				if recvPath == "" {
+					recvPath = importPath
+					recvType = obj.Pkg().Name()
+				}
+				if args, matched := adapters.MatchRenderCall(recvPath, recvType, obj.Name(), len(call.Args)); matched {
+					st := settingsFor(args.Adapter)
+					if st.Disabled {
+						return true
+					}
+					name, hasName := pi.staticString(call.Args[args.NameArg])
+					var dataType types.Type
+					hasData := args.DataArg < len(call.Args)
+					if hasData {
+						dataType = pi.info.TypeOf(call.Args[args.DataArg])
+					}
+					if !hasName || name == "" {
+						// Dynamic template names stay partial: no fabricated target.
+						return true
+					}
+					if st.DataType != "" {
+						dataType = nil // resolved after all type candidates are collected
+						hasData = false
+					}
+					renderCalls = append(renderCalls, struct {
+						adapter   string
+						name      string
+						dataType  types.Type
+						pos       token.Position
+						hasData   bool
+						ambiguous bool
+					}{adapter: args.Adapter, name: name, dataType: dataType, pos: pi.fset.Position(call.Pos()), hasData: hasData})
+					return true
+				}
+				if kind, ok := adapters.LoaderMethod(recvPath, recvType, obj.Name()); ok {
+					base := adapters.NamedAdapter(recvPath)
+					if base == "" {
+						base = adapter
+					}
+					if settingsFor(base).Disabled {
+						return true
+					}
+					if kind == "glob" && len(call.Args) >= 1 {
+						if pattern, ok := pi.staticString(call.Args[0]); ok {
+							loaderPatterns[base] = append(loaderPatterns[base], "glob:"+pattern)
+						}
+					} else if kind == "files" {
+						for _, arg := range call.Args {
+							if f, ok := pi.staticString(arg); ok {
+								loaderPatterns[base] = append(loaderPatterns[base], "file:"+f)
+							}
+						}
+					}
+				}
+				return true
+			})
+		}
+		// Resolve template files for each adapter present in this package.
+		adapterNames := map[string]bool{}
+		for _, rc := range renderCalls {
+			adapterNames[rc.adapter] = true
+		}
+		for name := range loaderPatterns {
+			adapterNames[name] = true
+		}
+		for adapterName := range adapterNames {
+			st := settingsFor(adapterName)
+			files := adapterFiles[adapterName]
+			if len(st.TemplateRoots) > 0 {
+				files = adapters.FindTemplateFiles(pi.root, st.TemplateRoots, idx.Config.TemplateExtensions, idx.Config.Exclude)
+			} else {
+				for _, entry := range loaderPatterns[adapterName] {
+					if strings.HasPrefix(entry, "glob:") {
+						pattern := strings.TrimPrefix(entry, "glob:")
+						patterns := []string{pattern}
+						if !filepath.IsAbs(pattern) {
+							patterns = []string{filepath.Join(goDir, filepath.FromSlash(pattern)), filepath.Join(pi.root, filepath.FromSlash(pattern))}
+						}
+						for _, candidatePattern := range patterns {
+							matches, _ := filepath.Glob(candidatePattern)
+							for _, match := range matches {
+								if info, err := os.Stat(match); err == nil && !info.IsDir() {
+									abs, _ := filepath.Abs(match)
+									files = append(files, filepath.Clean(abs))
+								} else if err == nil && info.IsDir() {
+									files = append(files, adapters.FindTemplateFiles(pi.root, []string{match}, idx.Config.TemplateExtensions, idx.Config.Exclude)...)
+								}
+							}
+							if len(matches) > 0 {
+								break
+							}
+						}
+					} else if strings.HasPrefix(entry, "file:") {
+						p := strings.TrimPrefix(entry, "file:")
+						abs := p
+						if !filepath.IsAbs(abs) {
+							abs = filepath.Join(pi.root, filepath.FromSlash(p))
+						}
+						if _, err := os.Stat(abs); err != nil {
+							alt := filepath.Join(goDir, filepath.FromSlash(p))
+							if _, err2 := os.Stat(alt); err2 == nil {
+								abs = alt
+							}
+						}
+						if info, err := os.Stat(abs); err == nil && !info.IsDir() {
+							abs, _ = filepath.Abs(abs)
+							files = append(files, filepath.Clean(abs))
+						}
+					}
+				}
+				if len(files) == 0 {
+					// Check conventional directories for extension-matching files.
+					for _, dir := range adapters.DefaultTemplateDirs() {
+						found := adapters.FindTemplateFiles(pi.root, []string{dir}, idx.Config.TemplateExtensions, idx.Config.Exclude)
+						for _, f := range found {
+							// Only include files that look like HTML/template files for web frameworks.
+							files = append(files, f)
+						}
+					}
+				}
+			}
+			files = uniqueSortedPaths(files)
+			adapterFiles[adapterName] = files
+			if len(files) == 0 {
+				if _, ok := idx.AdapterStatus[adapterName]; !ok {
+					idx.AdapterStatus[adapterName] = "partial: no matching template files found; configure adapters." + adapterName + ".templateRoots or templateSets"
+				}
+				continue
+			}
+			cfgType := resolveTypeName(st.DataType, idx.TypeCandidates)
+			renderCount := 0
+			for _, rc := range renderCalls {
+				if rc.adapter == adapterName {
+					renderCount++
+				}
+			}
+			adapterComplete := len(st.TemplateRoots) > 0 || len(loaderPatterns[adapterName]) > 0
+			if renderCount > 0 && adapterComplete {
+				idx.AdapterStatus[adapterName] = fmt.Sprintf("resolved %d template files, %d render calls", len(files), renderCount)
+			} else if renderCount > 0 {
+				idx.AdapterStatus[adapterName] = fmt.Sprintf("partial: discovered %d template files by convention and %d render calls; configure adapters.%s.templateRoots or templateSets", len(files), renderCount, adapterName)
+			} else {
+				idx.AdapterStatus[adapterName] = fmt.Sprintf("partial: resolved %d template files without a static render call", len(files))
+			}
+			for _, rc := range renderCalls {
+				if rc.adapter != adapterName {
+					continue
+				}
+				rootType := rc.dataType
+				if st.DataType != "" {
+					rootType = cfgType
+				} else if !rc.hasData {
+					rootType = nil
+				}
+				for _, f := range files {
+					site := &Site{
+						File:            f,
+						GroupFiles:      append([]string(nil), files...),
+						PrimaryFile:     files[0],
+						GoFile:          rc.pos.Filename,
+						FuncName:        adapterName + ".Render",
+						Pos:             rc.pos,
+						RootType:        rootType,
+						Complete:        adapterComplete,
+						FuncMapComplete: false,
+						Funcs:           map[string]*FuncInfo{},
+						TargetTemplate:  rc.name,
+						Adapter:         adapterName,
+						Delimiters:      idx.Config.Delimiters.Normalize(),
+					}
+					if rc.pos.Line > 0 {
+						adapterSites = appendUniqueSite(adapterSites, site)
+					}
+				}
+			}
+			if len(renderCalls) == 0 && cfgType != nil {
+				for _, f := range files {
+					site := &Site{
+						File: f, GroupFiles: append([]string(nil), files...), PrimaryFile: files[0],
+						RootType: cfgType, Complete: adapterComplete, FromConfig: true, Funcs: map[string]*FuncInfo{},
+						Adapter: adapterName, Delimiters: idx.Config.Delimiters.Normalize(),
+					}
+					adapterSites = appendUniqueSite(adapterSites, site)
+				}
+			} else if len(renderCalls) == 0 {
+				for _, f := range files {
+					site := &Site{
+						File: f, GroupFiles: append([]string(nil), files...), PrimaryFile: files[0],
+						Complete: adapterComplete, Funcs: map[string]*FuncInfo{}, Adapter: adapterName,
+						Delimiters: idx.Config.Delimiters.Normalize(),
+					}
+					adapterSites = appendUniqueSite(adapterSites, site)
+				}
+			}
+		}
+	}
+	// Hugo filesystem adapter.
+	hugoSettings := settingsFor(adapters.Hugo)
+	if !hugoSettings.Disabled {
+		result := adapters.DetectHugo(idx.Root, idx.Config.TemplateExtensions, idx.Config.Exclude, hugoSettings)
+		if len(result.Files) > 0 {
+			adapterFiles[adapters.Hugo] = result.Files
+			idx.AdapterStatus[adapters.Hugo] = fmt.Sprintf("resolved %d layout files", len(result.Files))
+			rootType := resolveTypeName(hugoSettings.DataType, idx.TypeCandidates)
+			for _, f := range result.Files {
+				site := &Site{
+					File:        f,
+					GroupFiles:  append([]string(nil), result.Files...),
+					PrimaryFile: result.Files[0],
+					RootType:    rootType,
+					Complete:    true,
+					Funcs:       map[string]*FuncInfo{},
+					FromConfig:  rootType != nil,
+					Adapter:     adapters.Hugo,
+					Delimiters:  idx.Config.Delimiters.Normalize(),
+				}
+				adapterSites = appendUniqueSite(adapterSites, site)
+			}
+		} else if result.Ambiguous && result.Reason != "" {
+			idx.AdapterStatus[adapters.Hugo] = "partial: " + result.Reason
+			idx.LoadErrors = append(idx.LoadErrors, result.Reason)
+		}
+	}
+	if len(adapterSites) > 0 {
+		idx.sites = append(idx.sites, adapterSites...)
+	}
+}
+
+func uniqueSortedPaths(files []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(files))
+	for _, f := range files {
+		abs, err := filepath.Abs(f)
+		if err != nil {
+			abs = f
+		}
+		abs = filepath.Clean(abs)
+		if !seen[abs] {
+			seen[abs] = true
+			out = append(out, abs)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 type fileSetKey string
 
 func (idx *Index) buildSetsFromSites() {
@@ -991,6 +2017,7 @@ func (idx *Index) buildSetsFromSites() {
 		key := strings.Join(site.groupFiles(), "\x00")
 		set := groups[key]
 		if set == nil {
+			setDelims := site.Delimiters.Normalize()
 			set = &TemplateSet{
 				ID:              key,
 				Files:           append([]string(nil), site.groupFiles()...),
@@ -998,8 +2025,13 @@ func (idx *Index) buildSetsFromSites() {
 				Complete:        site.Complete,
 				FuncMapComplete: site.FuncMapComplete,
 				Funcs:           map[string]*FuncInfo{},
+				Delimiters:      setDelims,
 			}
 			groups[key] = set
+		}
+		siteDelims := site.Delimiters.Normalize()
+		if siteDelims != set.Delimiters.Normalize() {
+			set.Complete = false
 		}
 		set.Complete = set.Complete && site.Complete
 		set.FuncMapComplete = set.FuncMapComplete && site.FuncMapComplete
@@ -1016,6 +2048,12 @@ func (idx *Index) buildSetsFromSites() {
 	sort.Slice(sets, func(i, j int) bool { return sets[i].ID < sets[j].ID })
 	idx.Sets = sets
 	for _, set := range sets {
+		if set.Delimiters.Left == "" || set.Delimiters.Right == "" {
+			set.Delimiters = idx.Config.Delimiters.Normalize()
+		}
+		if idx.Config.DelimitersExplicit {
+			set.Delimiters = idx.Config.Delimiters.Normalize()
+		}
 		set.Graph = buildTemplateGraph(set.Files, set, nil, idx.Root)
 	}
 	for _, site := range idx.sites {
@@ -1083,12 +2121,16 @@ func (idx *Index) applyConfigOverrides() {
 				break
 			}
 		}
-		set := &TemplateSet{ID: "config:" + strings.Join(files, "\x00"), Files: files, PrimaryFile: files[0], Complete: true, FuncMapComplete: true, Funcs: map[string]*FuncInfo{}}
+		delims := idx.Config.Delimiters.Normalize()
+		if override.Delimiters != nil {
+			delims = scan.Delimiters{Left: override.Delimiters.Left, Right: override.Delimiters.Right}.Normalize()
+		}
+		set := &TemplateSet{ID: "config:" + strings.Join(files, "\x00"), Files: files, PrimaryFile: files[0], Complete: true, FuncMapComplete: true, Funcs: map[string]*FuncInfo{}, Delimiters: delims, FromConfig: true}
 		for _, f := range files {
 			site := &Site{
 				File: f, PrimaryFile: files[0], RootType: rootType, Pkg: pkg, Fset: fset,
 				Funcs: map[string]*FuncInfo{}, FuncMapComplete: true, Complete: true, FromConfig: true, Set: set,
-				GroupFiles: append([]string(nil), files...),
+				GroupFiles: append([]string(nil), files...), Delimiters: delims,
 			}
 			set.Sites = append(set.Sites, site)
 			idx.SitesByFile[filepath.Clean(f)] = append(idx.SitesByFile[filepath.Clean(f)], site)
@@ -1118,7 +2160,8 @@ func (idx *Index) applyConfigOverrides() {
 			}
 			matched[f] = true
 			files := []string{f}
-			set := &TemplateSet{ID: "config-data:" + f, Files: files, PrimaryFile: f, Complete: false, FuncMapComplete: false, Funcs: map[string]*FuncInfo{}}
+			delims := idx.Config.Delimiters.Normalize()
+			set := &TemplateSet{ID: "config-data:" + f, Files: files, PrimaryFile: f, Complete: false, FuncMapComplete: false, Funcs: map[string]*FuncInfo{}, Delimiters: delims, FromConfig: true}
 			var pkg *types.Package
 			var fset *token.FileSet
 			for _, p := range idx.TypeCandidates {
@@ -1127,7 +2170,7 @@ func (idx *Index) applyConfigOverrides() {
 					break
 				}
 			}
-			site := &Site{File: f, PrimaryFile: f, RootType: rootType, Pkg: pkg, Fset: fset, Funcs: map[string]*FuncInfo{}, Complete: false, FuncMapComplete: false, FromConfig: true, Set: set, GroupFiles: files}
+			site := &Site{File: f, PrimaryFile: f, RootType: rootType, Pkg: pkg, Fset: fset, Funcs: map[string]*FuncInfo{}, Complete: false, FuncMapComplete: false, FromConfig: true, Set: set, GroupFiles: files, Delimiters: delims}
 			set.Sites = append(set.Sites, site)
 			idx.SitesByFile[filepath.Clean(f)] = append(idx.SitesByFile[filepath.Clean(f)], site)
 			overrideSets = append(overrideSets, set)
@@ -1135,6 +2178,9 @@ func (idx *Index) applyConfigOverrides() {
 	}
 	for _, set := range overrideSets {
 		idx.Sets = append(idx.Sets, set)
+		if set.Delimiters.Left == "" || set.Delimiters.Right == "" {
+			set.Delimiters = idx.Config.Delimiters.Normalize()
+		}
 		set.Graph = buildTemplateGraph(set.Files, set, nil, idx.Root)
 		for _, f := range set.Files {
 			f = filepath.Clean(f)
@@ -1159,7 +2205,7 @@ func attachConfigRootType(set *TemplateSet, idx *Index, file string, rootType ty
 			break
 		}
 	}
-	site := &Site{File: file, PrimaryFile: file, RootType: rootType, Pkg: pkg, Funcs: map[string]*FuncInfo{}, FuncMapComplete: false, Complete: false, FromConfig: true, Set: set, GroupFiles: append([]string(nil), set.Files...)}
+	site := &Site{File: file, PrimaryFile: file, RootType: rootType, Pkg: pkg, Funcs: map[string]*FuncInfo{}, FuncMapComplete: false, Complete: false, FromConfig: true, Set: set, GroupFiles: append([]string(nil), set.Files...), Delimiters: set.Delimiters.Normalize()}
 	set.Sites = append(set.Sites, site)
 	idx.SitesByFile[filepath.Clean(file)] = append(idx.SitesByFile[filepath.Clean(file)], site)
 }
@@ -1255,7 +2301,7 @@ func (idx *Index) finalize() {
 		if len(idx.SetsByFile[f]) > 0 {
 			continue
 		}
-		set := &TemplateSet{ID: "singleton:" + f, Files: []string{f}, PrimaryFile: f, Complete: false, FuncMapComplete: false, Funcs: map[string]*FuncInfo{}}
+		set := &TemplateSet{ID: "singleton:" + f, Files: []string{f}, PrimaryFile: f, Complete: false, FuncMapComplete: false, Funcs: map[string]*FuncInfo{}, Delimiters: idx.Config.Delimiters.Normalize()}
 		set.Graph = buildTemplateGraph(set.Files, set, nil, idx.Root)
 		idx.Sets = append(idx.Sets, set)
 		idx.SetsByFile[f] = []*TemplateSet{set}
@@ -1265,6 +2311,10 @@ func (idx *Index) finalize() {
 // buildTemplateGraph parses files (optionally overriding text for one path) and
 // collects definitions and calls for a set.
 func buildTemplateGraph(files []string, set *TemplateSet, overrides map[string]string, root string) *TemplateGraph {
+	delims := scan.DefaultDelimiters()
+	if set != nil {
+		delims = set.Delimiters.Normalize()
+	}
 	graph := &TemplateGraph{
 		Files:       map[string]*TemplateFile{},
 		Definitions: map[string][]*TemplateDefinition{},
@@ -1282,7 +2332,7 @@ func buildTemplateGraph(files []string, set *TemplateSet, overrides map[string]s
 			}
 			text = string(data)
 		}
-		tf := parseTemplateFile(f, text)
+		tf := parseTemplateFileWithDelims(f, text, delims)
 		graph.Files[f] = tf
 		for _, def := range tf.Definitions {
 			graph.Definitions[def.Name] = append(graph.Definitions[def.Name], def)

@@ -114,9 +114,10 @@ const outputs = [
 
 if (check) {
   let failed = false;
+  const normalizeNewlines = (value) => value.replace(/\r\n/g, '\n');
   for (const { file, content } of outputs) {
     const existing = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-    if (existing !== content) {
+    if (normalizeNewlines(existing) !== normalizeNewlines(content)) {
       console.error(`out of date: ${path.relative(root, file)}`);
       failed = true;
     }

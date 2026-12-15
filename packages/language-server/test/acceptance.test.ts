@@ -8,7 +8,7 @@ import { REPO_ROOT, SERVER_PACKAGE_ROOT } from '../src/paths';
 import type { CompletionItem, Position } from 'vscode-languageserver-protocol';
 
 const SERVER_ENTRY = path.join(SERVER_PACKAGE_ROOT, 'dist', 'cli.js');
-const HELPER_BIN = path.join(REPO_ROOT, 'gohelper', 'bin', 'gohtml-go-helper');
+const HELPER_BIN = path.join(REPO_ROOT, 'gohelper', 'bin', process.platform === 'win32' ? 'gohtml-go-helper.exe' : 'gohtml-go-helper');
 const GOPHISH_DIR = path.join(REPO_ROOT, '.corpus', 'gophish');
 const available = fs.existsSync(path.join(GOPHISH_DIR, 'templates', 'login.html'));
 

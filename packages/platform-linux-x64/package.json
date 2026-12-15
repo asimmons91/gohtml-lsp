@@ -1,0 +1,15 @@
+{
+  "name": "@gohtml/helper-linux-x64",
+  "version": "0.1.0",
+  "description": "Native Go helper binary for gohtml-lsp (linux-x64)",
+  "license": "MIT",
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "bin"
+  ]
+}

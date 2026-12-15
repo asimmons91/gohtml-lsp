@@ -38,28 +38,26 @@ type lineTagInfo struct {
 
 func classifyLine(original, masked string, lineStart int, actions []scan.Action) lineTagInfo {
 	var info lineTagInfo
-	// Leading closers for display indentation: closing tags, {{end}}, {{else}}.
+	// Leading closers for display indentation: closing tags, end actions,
+	// and else actions. Action offsets come from the configured delimiter scan.
 	p := 0
 	for p < len(original) {
 		for p < len(original) && (original[p] == ' ' || original[p] == '\t') {
 			p++
 		}
-		if strings.HasPrefix(original[p:], "{{") {
-			closeIdx := strings.Index(original[p:], "}}")
-			if closeIdx < 0 {
+		abs := lineStart + p
+		var action *scan.Action
+		for i := range actions {
+			if actions[i].StartByte == abs {
+				action = &actions[i]
 				break
 			}
-			content := original[p+2 : p+closeIdx]
-			content = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(content), "-"))
-			content = strings.TrimSpace(strings.TrimSuffix(content, "-"))
-			first := content
-			if i := strings.IndexAny(first, " \t\n"); i >= 0 {
-				first = first[:i]
-			}
-			if first == "end" || first == "else" {
+		}
+		if action != nil {
+			if action.Keyword == "end" || action.Keyword == "else" {
 				info.leadingClosers++
-				p += closeIdx + 2
-				if first == "else" {
+				p += action.EndByte - action.StartByte
+				if action.Keyword == "else" {
 					break
 				}
 				continue
@@ -192,14 +190,38 @@ func normalizeIndentOptions(o protocol.FormatOptions) (string, int) {
 	return strings.Repeat(" ", width), width
 }
 
-// FormatTemplate implements the conservative line-based template formatter.
+// FormatTemplate implements the conservative line-based template formatter
+// using standard delimiters.
 func FormatTemplate(text string, options protocol.FormatOptions) protocol.FormatResult {
+	return FormatTemplateWithDelims(text, options, scan.DefaultDelimiters())
+}
+
+// Format manages formatting for a file, honoring indexed set delimiters and
+// explicit protocol delimiters.
+func (m *Manager) Format(uri, text string, options protocol.FormatOptions, explicit *protocol.Delimiters) protocol.FormatResult {
+	delims := scan.DefaultDelimiters()
+	if explicit != nil {
+		delims = scan.Delimiters{Left: explicit.Left, Right: explicit.Right}.Normalize()
+	}
+	view, filePath := m.viewForFile(uri)
+	if view != nil {
+		delims = delimitersForParts(view.Index, view.Config, filePath)
+		if delims == scan.DefaultDelimiters() && explicit != nil {
+			delims = scan.Delimiters{Left: explicit.Left, Right: explicit.Right}.Normalize()
+		}
+	}
+	return FormatTemplateWithDelims(text, options, delims)
+}
+
+// FormatTemplateWithDelims formats a template using custom delimiters.
+func FormatTemplateWithDelims(text string, options protocol.FormatOptions, delims scan.Delimiters) protocol.FormatResult {
+	delims = delims.Normalize()
 	crlf := strings.Contains(text, "\r\n")
 	work := text
 	if crlf {
 		work = strings.ReplaceAll(work, "\r\n", "\n")
 	}
-	parsed := scan.Parse(work)
+	parsed := scan.ParseWithDelims(work, delims.Left, delims.Right)
 	for _, d := range parsed.Diagnostics {
 		if d.Code == "template/parse" {
 			return protocol.FormatResult{Text: text, Changed: false, Reason: "parse-error"}

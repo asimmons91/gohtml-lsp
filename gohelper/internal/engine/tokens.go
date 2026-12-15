@@ -163,6 +163,26 @@ func dotChainAt(text string, tokens []actionToken, idx int) ([]string, bool) {
 	return chain, true
 }
 
+// variableMemberChainAt returns a $-rooted member chain such as "$u.Name"
+// for the selected ident token.
+func variableMemberChainAt(tokens []actionToken, idx int) (string, []string, bool) {
+	if idx < 0 || idx >= len(tokens) || tokens[idx].kind != "ident" {
+		return "", nil, false
+	}
+	chain := []string{tokens[idx].text}
+	cur := idx
+	for cur >= 3 && tokens[cur-1].kind == "dot" && tokens[cur-2].kind == "ident" &&
+		adjacentToken(tokens[cur-2], tokens[cur-1]) && adjacentToken(tokens[cur-1], tokens[cur]) {
+		chain = append([]string{tokens[cur-2].text}, chain...)
+		cur -= 2
+	}
+	if cur >= 2 && tokens[cur-1].kind == "dot" && tokens[cur-2].kind == "variable" &&
+		adjacentToken(tokens[cur-2], tokens[cur-1]) && adjacentToken(tokens[cur-1], tokens[cur]) {
+		return tokens[cur-2].text, chain, true
+	}
+	return "", nil, false
+}
+
 var actionKeywords = map[string]bool{
 	"if": true, "else": true, "end": true, "range": true, "with": true,
 	"define": true, "template": true, "block": true, "break": true, "continue": true,

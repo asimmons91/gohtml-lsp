@@ -9,7 +9,7 @@ import { FIXTURE_DIR, REPO_ROOT, SERVER_PACKAGE_ROOT } from '../src/paths';
 import type { CompletionItem, Position } from 'vscode-languageserver-protocol';
 
 const SERVER_ENTRY = path.join(SERVER_PACKAGE_ROOT, 'dist', 'cli.js');
-const HELPER_BIN = path.join(REPO_ROOT, 'gohelper', 'bin', 'gohtml-go-helper');
+const HELPER_BIN = path.join(REPO_ROOT, 'gohelper', 'bin', process.platform === 'win32' ? 'gohtml-go-helper.exe' : 'gohtml-go-helper');
 
 function posAtEndOfNeedle(text: string, needle: string, extra?: number): Position {
   const idx = text.indexOf(needle);
@@ -592,7 +592,7 @@ rl.on('line', (line) => {
   const req = JSON.parse(line);
   let result = null;
   if (req.method === 'initialize') {
-    result = { protocolVersion: '0.2.0', helperVersion: 'stub', capabilities: {} };
+    result = { protocolVersion: '0.3.0', helperVersion: 'stub', capabilities: {} };
   } else if (req.method === 'configure') {
     fs.appendFileSync(logPath, 'configure\\n');
     result = { ok: true };

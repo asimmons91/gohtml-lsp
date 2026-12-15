@@ -12,23 +12,32 @@ func enumerateMembers(t types.Type, site *Site, prefix string) []protocol.Comple
 	seen := map[string]bool{}
 	var items []protocol.CompletionItem
 
-	base := t
-	for {
-		if ptr, ok := base.(*types.Pointer); ok {
-			base = ptr.Elem()
-			continue
+	var collectFields func(typ types.Type, depth int)
+	collectFields = func(typ types.Type, depth int) {
+		if typ == nil || depth > 8 {
+			return
 		}
-		if named, ok := base.(*types.Named); ok {
-			base = named.Underlying()
-			continue
+		base := typ
+		for {
+			if ptr, ok := base.(*types.Pointer); ok {
+				base = ptr.Elem()
+				continue
+			}
+			if named, ok := base.(*types.Named); ok {
+				base = named.Underlying()
+				continue
+			}
+			if alias, ok := base.(*types.Alias); ok {
+				base = types.Unalias(alias)
+				continue
+			}
+			break
 		}
-		if alias, ok := base.(*types.Alias); ok {
-			base = types.Unalias(alias)
-			continue
+		st, ok := base.(*types.Struct)
+		if !ok {
+			return
 		}
-		break
-	}
-	if st, ok := base.(*types.Struct); ok {
+		// Direct exported fields take precedence over promoted fields.
 		for i := 0; i < st.NumFields(); i++ {
 			f := st.Field(i)
 			if !f.Exported() || !strings.HasPrefix(f.Name(), prefix) || seen[f.Name()] {
@@ -42,7 +51,17 @@ func enumerateMembers(t types.Type, site *Site, prefix string) []protocol.Comple
 				Location: objectLocation(f, site.Pkg, site.Fset),
 			})
 		}
+		for i := 0; i < st.NumFields(); i++ {
+			f := st.Field(i)
+			if !f.Anonymous() || f.Type() == nil {
+				continue
+			}
+			// Collect promoted exported fields from embedded structs/pointers.
+			embedded := f.Type()
+			collectFields(embedded, depth+1)
+		}
 	}
+	collectFields(t, 0)
 
 	methodSet := types.NewMethodSet(t)
 	for i := 0; i < methodSet.Len(); i++ {

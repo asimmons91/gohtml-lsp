@@ -79,13 +79,14 @@ func typeSetString(s typeSet) string {
 }
 
 type flowEnv struct {
-	rootDot typeSet
-	dot     typeSet
-	vars    map[string]typeSet
+	rootDot  typeSet
+	dot      typeSet
+	vars     map[string]typeSet
+	shadowed map[string]bool
 }
 
 func newFlowEnv(dot typeSet) flowEnv {
-	return flowEnv{rootDot: dot, dot: dot, vars: map[string]typeSet{}}
+	return flowEnv{rootDot: dot, dot: dot, vars: map[string]typeSet{}, shadowed: map[string]bool{}}
 }
 
 func (e flowEnv) clone() flowEnv {
@@ -93,7 +94,11 @@ func (e flowEnv) clone() flowEnv {
 	for k, v := range e.vars {
 		vars[k] = v
 	}
-	return flowEnv{rootDot: e.rootDot, dot: e.dot, vars: vars}
+	shadowed := make(map[string]bool, len(e.shadowed))
+	for k, v := range e.shadowed {
+		shadowed[k] = v
+	}
+	return flowEnv{rootDot: e.rootDot, dot: e.dot, vars: vars, shadowed: shadowed}
 }
 
 func mergeFlowEnvs(entry flowEnv, branches ...flowEnv) flowEnv {
@@ -103,11 +108,20 @@ func mergeFlowEnvs(entry flowEnv, branches ...flowEnv) flowEnv {
 	for name, entryType := range entry.vars {
 		merged := entryType
 		for _, branch := range branches {
+			if branch.shadowed[name] {
+				// A short declaration (:=) inside the branch shadows the outer
+				// variable and must not change its post-branch type.
+				continue
+			}
 			if branchType, ok := branch.vars[name]; ok {
 				merged = merged.union(branchType)
 			}
 		}
 		out.vars[name] = merged
+	}
+	out.shadowed = map[string]bool{}
+	for k, v := range entry.shadowed {
+		out.shadowed[k] = v
 	}
 	return out
 }
@@ -188,6 +202,9 @@ func (a *flowAnalyzer) analyzeRange(start, end int, env flowEnv) flowEnv {
 				if assignIdx >= 0 {
 					for _, name := range declNames {
 						if op == ":=" {
+							if _, existed := envDecl.vars[name]; existed {
+								envDecl.shadowed[name] = true
+							}
 							envDecl.vars[name] = pipelineType
 						} else if _, exists := envDecl.vars[name]; exists {
 							envDecl.vars[name] = pipelineType
@@ -230,6 +247,36 @@ func (a *flowAnalyzer) analyzeRange(start, end int, env flowEnv) flowEnv {
 					elseBase := envDecl.clone()
 					if action.Keyword != "if" {
 						elseBase.dot = env.dot
+					}
+					// Handle {{else if ...}} and {{else with ...}} conditions.
+					elseAction := a.actions[bounds.elseIdx]
+					elseTokens := tokenizeAction(a.text, elseAction.ContentStartByte, elseAction.ContentEndByte)
+					if elseAction.Kind == "block" && elseAction.Keyword == "else" && len(elseTokens) >= 2 && elseTokens[0].kind == "ident" && elseTokens[0].text == "else" && elseTokens[1].kind == "ident" {
+						nestedKw := elseTokens[1].text
+						if nestedKw == "if" || nestedKw == "with" {
+							head := elseTokens[2:]
+							nAssign, nOp := findTopLevelAssignToken(head)
+							nDecl := []string(nil)
+							nRhs := head
+							if nAssign >= 0 {
+								nDecl = collectDeclVars(head[:nAssign])
+								nRhs = head[nAssign+1:]
+							}
+							nType := a.evalTokens(nRhs, elseBase)
+							for _, name := range nDecl {
+								if nOp == ":=" {
+									if _, existed := elseBase.vars[name]; existed {
+										elseBase.shadowed[name] = true
+									}
+									elseBase.vars[name] = nType
+								} else if _, exists := elseBase.vars[name]; exists {
+									elseBase.vars[name] = nType
+								}
+							}
+							if nestedKw == "with" {
+								elseBase.dot = nType
+							}
+						}
 					}
 					elseActionEnv := elseBase.clone()
 					a.envs[bounds.elseIdx] = elseActionEnv
@@ -277,6 +324,9 @@ func (a *flowAnalyzer) analyzeRange(start, end int, env flowEnv) flowEnv {
 				pipelineType := a.evalTokens(tokens[assignIdx+1:], env)
 				for _, name := range declNames {
 					if op == ":=" {
+						if _, existed := env.vars[name]; existed {
+							env.shadowed[name] = true
+						}
 						env.vars[name] = pipelineType
 					} else if _, exists := env.vars[name]; exists {
 						env.vars[name] = pipelineType
@@ -341,14 +391,31 @@ func rootTypesForFile(index *Index, file string) typeSet {
 	if index == nil {
 		return typeSet{}
 	}
-	var out typeSet
+	var concrete, dynamic typeSet
+	hasConfig := false
 	for _, site := range index.SitesByFile[filepath.Clean(file)] {
-		if site == nil || site.RootType == nil {
+		if site != nil && site.FromConfig && site.RootType != nil && site.TargetTemplate == "" {
+			hasConfig = true
+			break
+		}
+	}
+	for _, site := range index.SitesByFile[filepath.Clean(file)] {
+		if site == nil || site.RootType == nil || site.TargetTemplate != "" {
 			continue
 		}
-		out = out.add(site.RootType)
+		if hasConfig && !site.FromConfig {
+			continue
+		}
+		if isDynamicType(site.RootType) {
+			dynamic = dynamic.add(site.RootType)
+		} else {
+			concrete = concrete.add(site.RootType)
+		}
 	}
-	return out
+	if !concrete.empty() {
+		return concrete
+	}
+	return dynamic
 }
 
 func analyzeGraphFlow(index *Index, graph *TemplateGraph) *setFlow {
@@ -385,6 +452,29 @@ func analyzeGraphFlow(index *Index, graph *TemplateGraph) *setFlow {
 	for _, info := range defs {
 		if info.def.IsFileRoot {
 			incoming[info.key] = rootTypes[info.file]
+		}
+	}
+	// Named execution sites (ExecuteTemplate and framework render calls) seed
+	// only the named definition instead of every file root in the set.
+	if graph.Set != nil {
+		for _, site := range graph.Set.Sites {
+			if site == nil || site.TargetTemplate == "" {
+				continue
+			}
+			matched := false
+			for name, targets := range byName {
+				if !templateTargetMatches(site.TargetTemplate, name, targets) {
+					continue
+				}
+				for _, target := range targets {
+					called[target.key] = true
+					if site.RootType != nil {
+						incoming[target.key] = incoming[target.key].add(site.RootType)
+					}
+				}
+				matched = true
+			}
+			_ = matched
 		}
 	}
 
@@ -472,6 +562,22 @@ func analyzeGraphFlow(index *Index, graph *TemplateGraph) *setFlow {
 		}
 	}
 	return flow
+}
+
+func templateTargetMatches(target, name string, defs []*flowDefInfo) bool {
+	if target == name {
+		return true
+	}
+	for _, def := range defs {
+		if def == nil || def.def == nil {
+			continue
+		}
+		base := filepath.Base(def.def.File)
+		if target == base || target == strings.TrimSuffix(base, filepath.Ext(base)) {
+			return true
+		}
+	}
+	return false
 }
 
 func stripLeadingKeyword(tokens []actionToken, keyword string) []actionToken {
@@ -706,14 +812,23 @@ func rangeElementTypes(ts typeSet) (keyType typeSet, elemType typeSet) {
 		base := underlyingForRange(t)
 		switch u := base.(type) {
 		case *types.Slice:
+			keyType = keyType.add(types.Typ[types.Int])
 			elemType = elemType.add(u.Elem())
 		case *types.Array:
+			keyType = keyType.add(types.Typ[types.Int])
 			elemType = elemType.add(u.Elem())
 		case *types.Map:
 			keyType = keyType.add(u.Key())
 			elemType = elemType.add(u.Elem())
 		case *types.Chan:
 			elemType = elemType.add(u.Elem())
+		case *types.Basic:
+			if u.Kind() == types.String {
+				keyType = keyType.add(types.Typ[types.Int])
+				elemType = elemType.add(types.Typ[types.Rune])
+			} else {
+				return typeSet{}, typeSet{}
+			}
 		default:
 			return typeSet{}, typeSet{}
 		}

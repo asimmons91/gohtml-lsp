@@ -1,0 +1,15 @@
+{
+  "description": "Differential contextual-escaping fixtures aligned with Go 1.25-1.27 html/template error classes. Run on every supported Go minor in CI.",
+  "cases": [
+    { "name": "clean-html", "template": "<div>{{.Title}}</div>", "error": "" },
+    { "name": "clean-url", "template": "<a href=\"{{.URL}}\">link</a>", "error": "" },
+    { "name": "clean-script", "template": "<script>var x = {{.X}}; var s = \"{{.S}}\";</script>", "error": "" },
+    { "name": "clean-style", "template": "<style>.a { color: {{.Color}}; }</style>", "error": "" },
+    { "name": "end-context", "template": "<div title=\"unterminated>", "error": "ErrEndContext" },
+    { "name": "range-loop-reentry", "template": "<script>var x = [{{range .}}'{{.}},{{end}}]</script>", "error": "ErrRangeLoopReentry" },
+    { "name": "partial-escape", "template": "<script>alert(\"\\{{.X}}\")</script>", "error": "ErrPartialEscape" },
+    { "name": "partial-charset", "template": "<script>var pattern = /foo[{{.Chars}}]/</script>", "error": "ErrPartialCharset" },
+    { "name": "predefined-escaper", "template": "<div class={{. | html}}>Hello</div>", "error": "ErrPredefinedEscaper" },
+    { "name": "ambiguous-url", "template": "<a href=\"{{if .C}}/path/{{else}}/search?q={{end}}{{.X}}\">", "error": "ErrAmbigContext" }
+  ]
+}

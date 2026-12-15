@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import type { GohtmlConfig } from '../config';
 import { attrValue } from '../template/htmlScan';
 import { analyzeTemplate } from '../template/virtualCode';
+import type { TemplateDelimiters } from '../template/scanner';
 
 interface PrettierLike {
   format(source: string, options: Record<string, unknown>): Promise<string> | string;
@@ -32,6 +33,7 @@ export async function formatEmbeddedWithPrettier(
   config: GohtmlConfig,
   projectRoot: string,
   log: (message: string) => void = (message) => console.error(message),
+  delimiters?: Partial<TemplateDelimiters>,
 ): Promise<string> {
   if (!config.format.prettier) return text;
   const prettier = await loadPrettier(projectRoot);
@@ -39,7 +41,7 @@ export async function formatEmbeddedWithPrettier(
     log('[gohtml-lsp] format.prettier is enabled but Prettier is not available in the project; skipping Prettier');
     return text;
   }
-  const analysis = analyzeTemplate(text);
+  const analysis = analyzeTemplate(text, delimiters);
   const blocks = [...analysis.rawBlocks].sort((a, b) => b.contentStart - a.contentStart);
   let out = text;
   for (const block of blocks) {

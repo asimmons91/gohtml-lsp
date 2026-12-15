@@ -157,7 +157,7 @@ Phase 0 ──► Gate 0 ──► Phase 1 (v0.1) ──► Phase 2 (feature com
 
 **Detailed requirements:** [Phase 2 Requirements](phase-2-requirements.md).
 
-**Status:** Requirements drafted; Phase 2 implementation in progress (semantic flow foundation).
+**Status:** Implemented as V1 feature complete; evidence, deviations, performance, and remaining release work are in the [Phase 2 report](phase-2-report.md).
 
 **Phase 2 decisions:** dynamic/framework discovery (Hugo/Gin/Echo/Fiber plus helper/embedded-string patterns); conservative branch/call-edge semantics and union model; template/variable/FuncMap rename with read-only Go fields; Go 1.25–1.27 escaping fork with differential tests; custom delimiters; capability-gated pull diagnostics with push fallback; npm optional platform packages plus `go install`; concrete latency/memory budgets.
 
@@ -253,7 +253,7 @@ For a solo side project these are areas of the codebase, not independent workstr
 
 ### Immediate next step
 
-Phase 1 is implemented as the v0.1 local developer preview; see [Phase 1 Report](phase-1-report.md) for evidence and deviations. Phase 2 requirements are drafted in [Phase 2 Requirements](phase-2-requirements.md). The next milestone is Phase 2 (V1 feature complete): dynamic/framework call-site discovery, branch-aware analysis and call-edge dot propagation, contextual escaping, the remaining V1 feature matrix, and cross-platform packaging.
+Phase 2 is implemented as V1 feature complete; see [Phase 2 Report](phase-2-report.md) for evidence, corpus measurements, deviations, and remaining release work. The next milestone is Phase 3 (V1 release hardening): finalize release/distribution decisions, compatibility matrix and installation docs, release candidates/corpus freeze, support templates, and clean-install release validation.
 
 ---
 
@@ -263,5 +263,6 @@ Phase 1 is implemented as the v0.1 local developer preview; see [Phase 1 Report]
 - [Phase 0 Requirements](phase-0-requirements.md) — detailed requirements, fixture/corpus scope, evidence, and Gate 0 acceptance criteria.
 - [Phase 1 Requirements](phase-1-requirements.md) — v0.1 developer-preview scope, decisions, functional requirements, performance targets, and exit gate.
 - [Phase 1 Report](phase-1-report.md) — v0.1 implementation evidence, corpus measurements, deviations, and known limitations.
-- [Phase 2 Requirements](phase-2-requirements.md) — V1 feature-complete requirements draft and exit gate.
+- [Phase 2 Requirements](phase-2-requirements.md) — V1 feature-complete requirements and exit gate.
+- [Phase 2 Report](phase-2-report.md) — V1 feature-freeze evidence, corpus measurements, deviations, and remaining release work.
 - Research notes: `research_notes/Go HTML template LSP architecture/` (`prior-art.md`, `go-semantics.md`, `neovim-lsp.md`, `architecture-options.md`).

@@ -9,7 +9,7 @@ const packageRoot = path.resolve(scriptDir, '..');
 const repoRoot = path.resolve(packageRoot, '..', '..');
 const luaScript = path.join(packageRoot, 'test', 'neovim', 'phase1_spec.lua');
 const serverEntry = path.join(packageRoot, 'dist', 'cli.js');
-const helperBin = path.join(repoRoot, 'gohelper', 'bin', 'gohtml-go-helper');
+const helperBin = path.join(repoRoot, 'gohelper', 'bin', process.platform === 'win32' ? 'gohtml-go-helper.exe' : 'gohtml-go-helper');
 const fixtureDir = path.join(repoRoot, 'fixtures', 'phase1');
 const nvimRuntime = path.join(repoRoot, 'packages', 'nvim');
 
@@ -59,8 +59,52 @@ function makeTempNoHtmlProject(): string {
   return dir;
 }
 
+function makeTempCustomDelimProject(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gohtml-phase2-delims-'));
+  fs.writeFileSync(path.join(dir, 'go.mod'), 'module example.com/phase2delims\n\ngo 1.25.0\n');
+  fs.writeFileSync(
+    path.join(dir, 'main.go'),
+    `package main
+
+import (
+	"html/template"
+	"os"
+)
+
+type User struct{ Name string }
+type PageData struct{ User User }
+
+func main() {
+	tmpl := template.Must(template.New("page").Delims("[[", "]]").ParseFiles("page.gotmpl"))
+	_ = tmpl.Execute(os.Stdout, PageData{})
+}
+`,
+  );
+  fs.writeFileSync(
+    path.join(dir, '.gohtml-lsp.json'),
+    JSON.stringify({ delimiters: { left: '[[', right: ']]' } }),
+  );
+  fs.writeFileSync(path.join(dir, 'page.gotmpl'), '<div>\n[[with .User]]<span>[[.Name]]</span>[[end]]\n</div>\n');
+  return dir;
+}
+
+function makeTempOrphanProject(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gohtml-phase2-orphan-'));
+  fs.writeFileSync(path.join(dir, 'page.gotmpl'), '<p>{{.Title}}</p>\n');
+  return dir;
+}
+
+function makeTempBadDelimProject(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gohtml-phase2-baddelims-'));
+  fs.writeFileSync(path.join(dir, '.gohtml-lsp.json'), JSON.stringify({ delimiters: { left: '[[', right: '[[' } }));
+  return dir;
+}
+
 const htmlProjectDir = makeTempHtmlProject();
 const noHtmlProjectDir = makeTempNoHtmlProject();
+const customDelimProjectDir = makeTempCustomDelimProject();
+const orphanProjectDir = makeTempOrphanProject();
+const badDelimProjectDir = makeTempBadDelimProject();
 const resultDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gohtml-phase1-result-'));
 const resultFile = path.join(resultDir, 'result.json');
 
@@ -76,6 +120,9 @@ function run(): Promise<{ code: number | null; stdout: string; stderr: string }>
         GOHTML_FIXTURE_DIR: fixtureDir,
         GOHTML_HTML_PROJECT_DIR: htmlProjectDir,
         GOHTML_NO_HTML_PROJECT_DIR: noHtmlProjectDir,
+        GOHTML_CUSTOM_DELIM_PROJECT_DIR: customDelimProjectDir,
+        GOHTML_ORPHAN_PROJECT_DIR: orphanProjectDir,
+        GOHTML_BAD_DELIM_PROJECT_DIR: badDelimProjectDir,
         GOHTML_RUNTIME: nvimRuntime,
         GOHTML_RESULT_FILE: resultFile,
       },
@@ -120,7 +167,7 @@ try {
     failed = true;
   } else {
     const summary = JSON.parse(fs.readFileSync(resultFile, 'utf8'));
-    if (summary.encoding !== 'utf-16' || !summary.action || !summary.action.includes('Email')) {
+    if (summary.encoding !== 'utf-16' || !summary.action || !summary.action.includes('Email') || !summary.phase2) {
       console.error('unexpected neovim summary: ' + JSON.stringify(summary).slice(0, 1000));
       failed = true;
     } else {
@@ -130,6 +177,9 @@ try {
 } finally {
   fs.rmSync(htmlProjectDir, { recursive: true, force: true });
   fs.rmSync(noHtmlProjectDir, { recursive: true, force: true });
+  fs.rmSync(customDelimProjectDir, { recursive: true, force: true });
+  fs.rmSync(orphanProjectDir, { recursive: true, force: true });
+  fs.rmSync(badDelimProjectDir, { recursive: true, force: true });
   fs.rmSync(resultDir, { recursive: true, force: true });
 }
 if (failed) process.exit(1);

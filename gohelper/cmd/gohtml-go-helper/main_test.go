@@ -7,12 +7,13 @@ import (
 	"testing"
 
 	"gohtml-lsp/gohelper/internal/engine"
+	"gohtml-lsp/gohelper/internal/protocol"
 )
 
 func TestServeHandlesMalformedInputAndStaysAlive(t *testing.T) {
 	lines := []string{
 		`not json`,
-		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"0.2.0"}}`,
+		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"" + protocol.Version + "\"}}",
 		`{"jsonrpc":"2.0","id":2,"method":"nope"}`,
 		`{"jsonrpc":"2.0","id":3,"method":"parseTemplate","params":"bad"}`,
 		`{"jsonrpc":"2.0","id":4,"method":"parseTemplate","params":{"uri":"file:///x.gotmpl","text":"<h1>{{.User.Name}}</h1>"}}`,

@@ -101,3 +101,29 @@ func TestTrimmedContentReversedBounds(t *testing.T) {
 		t.Fatalf("got start=%d end=%d text=%q, want empty range", start, end, got)
 	}
 }
+
+func TestParseWithCustomDelimiters(t *testing.T) {
+	text := `<div>[[with .User -]][[.Name]][[- /* note ]] inside */ -]][[if .Flag]][[.Title`
+	res := ParseWithDelims(text, "[[", "]]")
+	if len(res.Actions) == 0 {
+		t.Fatal("expected custom delimiter actions")
+	}
+	if res.Actions[0].Raw != "[[with .User -]]" {
+		t.Fatalf("first action raw = %q", res.Actions[0].Raw)
+	}
+	if res.Actions[1].Raw != "[[.Name]]" {
+		t.Fatalf("second action raw = %q", res.Actions[1].Raw)
+	}
+	// The final action is unterminated and should produce parse diagnostics.
+	if res.Actions[len(res.Actions)-1].Terminated {
+		t.Fatalf("expected final action to be unterminated: %+v", res.Actions[len(res.Actions)-1])
+	}
+	if len(res.Diagnostics) == 0 || res.Diagnostics[0].Code != "template/parse" {
+		t.Fatalf("expected parse diagnostic, got %+v", res.Diagnostics)
+	}
+	// Strings containing the closing delimiter must not end the action early.
+	quoted := ParseWithDelims(`[[printf "]]" .]]`, "[[", "]]")
+	if len(quoted.Actions) != 1 || quoted.Actions[0].Raw != `[[printf "]]" .]]` {
+		t.Fatalf("quoted delimiter action = %+v", quoted.Actions)
+	}
+}

@@ -1,0 +1,6 @@
+This package contains a modified fork of the contextual escaping analyzer
+from the Go standard library's html/template package (Go 1.25-1.27
+behavior), used under the Go BSD-3-Clause license in LICENSE.
+
+The fork is analysis-only: it never executes templates or user functions and
+does not rewrite template parse trees.
