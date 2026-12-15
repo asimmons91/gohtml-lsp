@@ -15,7 +15,7 @@ On Windows PowerShell:
 Then add the extracted directory to `runtimepath` and configure the server command with the absolute path to the executable:
 
 ```lua
-vim.opt.runtimepath:prepend(vim.fn.expand('~/.local/share/nvim/gohtml-lsp'))
+vim.opt.runtimepath:prepend(vim.fn.stdpath('data') .. '/gohtml-lsp')
 
 require('gohtml').setup({
   cmd = { '/absolute/path/to/gohtml-lsp-<version>-<target>', '--stdio' },
@@ -23,6 +23,8 @@ require('gohtml').setup({
   -- html = true, -- requires ".html" in project templateExtensions
 })
 ```
+
+On Windows, use the extracted executable path with `.exe` (for example `C:/Tools/gohtml-lsp-1.1.0-win32-x64.exe`); `vim.fn.stdpath('data') .. '/gohtml-lsp'` resolves to the per-user Neovim data directory used by the Windows extraction command above.
 
 The plugin requires Neovim 0.11–0.13. It registers filetypes for `.gotmpl`, `.gohtml`, and `.tmpl` as `gotmpl`, attaches one `gohtml_lsp` client per template buffer, and provides:
 

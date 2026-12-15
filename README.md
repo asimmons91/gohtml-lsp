@@ -10,7 +10,7 @@ V1.1 ships as one self-contained executable per OS/architecture. Each executable
 
 - Go template actions: completion, hover, definition, references, rename, signature help, document symbols, folding, document links, diagnostics, and minimal config-association quick fixes.
 - Template semantics: cross-file template graph, `ParseFiles`/`ParseGlob`/`ParseFS`/`embed.FS` discovery, FuncMap and built-in signatures, conservative dot-type inference, branch/flow-aware analysis, and an analysis-only contextual-escaping analyzer. Templates and user functions are never executed.
-- Embedded web languages: HTML and CSS completion/hover/diagnostics/navigation, plus project-aware TypeScript/JavaScript with `tsconfig` support or synthesized defaults.
+- Embedded web languages: HTML and CSS completion, hover, diagnostics, and color/symbol support, plus project-aware TypeScript/JavaScript with `tsconfig` support or synthesized defaults.
 - Neovim plugin: filetype detection, one `gohtml_lsp` client per template buffer, `:GohtmlFormat`, `:GohtmlRename`, `:GohtmlCodeAction`, pull diagnostics on Neovim 0.12+ with push fallback on 0.11, and `:checkhealth gohtml_lsp`.
 - Opt-in formatting: conservative built-in template formatting plus optional project-local Prettier for action-free `<style>`/`<script>` blocks. Formatting is off by default and the plugin never installs format-on-save.
 - Workspace trust: standalone executables write only to the user cache, never execute templates, and never download or install runtime code.

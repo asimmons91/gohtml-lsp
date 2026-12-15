@@ -126,7 +126,7 @@ Formatting is off by default by design:
 2. Run `:GohtmlFormat` or your client's format request. The plugin does not install format-on-save.
 3. If the document is unchanged, it may already be formatted, or the conservative formatter found a parse error/unsafe edit and returned no edit.
 4. For Prettier on action-free CSS/JS blocks, enable `"format": { "enabled": true, "prettier": true }` **and** install `prettier` in the project (it is resolved from the project root, not bundled). Missing/failing Prettier logs a message and leaves the block unchanged.
-5. Prettier intentionally skips any `<script>`/`<style>` block containing template actions to preserve them byte-for-byte. Raw `<pre>`/`<textarea>`/script/style bodies are handled conservatively.
+5. Prettier intentionally skips any `<script>`/`<style>` block containing template actions to preserve them byte-for-byte. The built-in formatter preserves raw `<pre>`/`<textarea>`/`<script>`/`<style>` bodies, while Prettier formats action-free script/style blocks only.
 6. Formatting capability is advertised even when disabled, returning no edits; this is expected and allows config reload to enable formatting without restarting the server.
 
 Check stderr for `[gohtml-lsp] format.prettier is enabled but Prettier is not available...` or formatting failure messages.
@@ -134,7 +134,7 @@ Check stderr for `[gohtml-lsp] format.prettier is enabled but Prettier is not av
 ## Config seems ignored or invalid
 
 - Confirm the file is named `.gohtml-lsp.json` at the workspace root, or pass `--config PATH` (relative paths resolve against the workspace root).
-- Precedence is CLI/`--config` selection > `initializationOptions` > project file > `workspace/configuration` (`gohtmlLsp`) > defaults. A higher layer may be overriding your file; check Neovim `init_options`/`settings` and any custom client initialization options.
+- Precedence is CLI configuration > `initializationOptions` > project file > `workspace/configuration` (`gohtmlLsp`) > defaults. In the current CLI, `--config` only selects the project-file path, so `initializationOptions` still overrides values in that file. A higher layer may be overriding your file; check Neovim `init_options`/`settings` and any custom client initialization options.
 - Check stderr for `[gohtml-lsp] config error/warning: ...`. Invalid JSON falls back to defaults; invalid fields are ignored with messages; unknown fields warn.
 - Config changes are watched and reloaded; some client-side features (`.html` attachment opt-in) also require the client plugin option `html = true` and may need a buffer reopen/re-attach after changing config.
 - For custom delimiters/adapters, `:checkhealth gohtml_lsp` reports basic validity errors.

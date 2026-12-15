@@ -127,7 +127,7 @@ V1 (Phase 3) used GitHub Release server/helper tarballs and `npm install --no-sa
 
 ## Configuration
 
-Project settings live in `.gohtml-lsp.json` at the workspace root. Precedence: CLI > `initializationOptions` > project file > `workspace/configuration` > defaults.
+Project settings live in `.gohtml-lsp.json` at the workspace root. Precedence: CLI > `initializationOptions` > project file > `workspace/configuration` > defaults. The current CLI's only configuration action is `--config`/`-c`, which selects the project config file path, so `initializationOptions` still overrides values from that file.
 
 ```json
 {

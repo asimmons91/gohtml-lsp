@@ -75,9 +75,9 @@ $asset = "gohtml-lsp-$version-win32-x64.exe"
 Invoke-WebRequest -Uri "https://github.com/asimmons91/gohtml-lsp/releases/download/v$version/$asset" -OutFile $asset
 Invoke-WebRequest -Uri "https://github.com/asimmons91/gohtml-lsp/releases/download/v$version/SHA256SUMS" -OutFile SHA256SUMS
 
-$matches = @(Get-Content SHA256SUMS | Where-Object { $_.EndsWith("  $asset") })
-if ($matches.Count -ne 1) { throw "expected one SHA256SUMS entry for $asset, found $($matches.Count)" }
-foreach ($line in $matches) {
+$checksumLines = @(Get-Content SHA256SUMS | Where-Object { $_.EndsWith("  $asset") })
+if ($checksumLines.Count -ne 1) { throw "expected one SHA256SUMS entry for $asset, found $($checksumLines.Count)" }
+foreach ($line in $checksumLines) {
   $hash, $name = $line -split '\s+', 2
   if ((Get-FileHash $name -Algorithm SHA256).Hash.ToLower() -ne $hash.ToLower()) { throw "checksum mismatch: $name" }
 }
@@ -95,13 +95,13 @@ Windows builds are unsigned, so SmartScreen may warn when you run them. Verify `
 
 The Neovim plugin is embedded in the executable. Extract it to a directory you control; `--extract-plugin` does not require Node, the Go helper, or network access, and it never edits your Neovim config.
 
-Linux/macOS:
+Linux/macOS (use the executable filename for your downloaded target):
 
 ```bash
-./gohtml-lsp-1.1.0-linux-x64 --extract-plugin ~/.local/share/nvim/gohtml-lsp
+./gohtml-lsp-<version>-<target> --extract-plugin ~/.local/share/nvim/gohtml-lsp
 ```
 
-Windows PowerShell:
+Windows PowerShell (replace the asset name with your target):
 
 ```powershell
 & ".\gohtml-lsp-1.1.0-win32-x64.exe" --extract-plugin "$env:LOCALAPPDATA\nvim\gohtml-lsp"
@@ -110,7 +110,7 @@ Windows PowerShell:
 The command creates the directory, copies the plugin files plus the project `LICENSE`, and is idempotent for the same version. If differing files already exist, it fails with an actionable error; pass `--force` to overwrite them:
 
 ```bash
-./gohtml-lsp-1.1.0-linux-x64 --extract-plugin ~/.local/share/nvim/gohtml-lsp --force
+./gohtml-lsp-<version>-<target> --extract-plugin ~/.local/share/nvim/gohtml-lsp --force
 ```
 
 To use the extracted Vim help, generate help tags once and then open `:help gohtml-lsp`:

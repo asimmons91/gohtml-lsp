@@ -6,7 +6,7 @@
 
 Layers are merged in this precedence order (highest wins):
 
-1. CLI (`--config` / `-c` selects the project config file path)
+1. CLI configuration
 2. LSP `initializationOptions`
 3. Project file (`.gohtml-lsp.json`, or the path passed with `--config`)
 4. LSP `workspace/configuration` (section `gohtmlLsp`)
@@ -14,6 +14,7 @@ Layers are merged in this precedence order (highest wins):
 
 Notes:
 
+- In the current CLI, the only CLI configuration action is `--config` / `-c`, which selects the project config file path rather than setting individual values. Values from `initializationOptions` therefore still override values in the file selected by `--config`.
 - `--config PATH` may be absolute or relative to the workspace root; it replaces the default `<root>/.gohtml-lsp.json` path.
 - For `initializationOptions`, the server accepts either `{ "gohtml": { ... } }` or a bare config object.
 - If your client supports `workspace/configuration`, the server requests section `gohtmlLsp` for the workspace URI.
@@ -75,7 +76,7 @@ Notes:
 |---|---|---|---|
 | `templateRoots` | `string[]` | `["."]` | Directories, relative to the workspace root (or absolute), scanned for template files, watched for changes, and used for configured/discovered template sets. |
 | `templateExtensions` | `string[]` | `[".gotmpl", ".gohtml", ".tmpl"]` | Extensions treated as gohtml-lsp template files. Leading dots are normalized. Include `".html"` only when you explicitly want HTML templates handled; `.html` is never enabled by default. |
-| `exclude` | `string[]` | `["**/node_modules/**", "**/vendor/**", "**/.git/**", "**/.corpus/**"]` | Glob patterns to skip during template discovery. Patterns match workspace-relative paths or basenames and support `*`, `**`, and `?`. |
+| `exclude` | `string[]` | `["**/node_modules/**", "**/vendor/**", "**/.git/**", "**/.corpus/**"]` | Glob patterns to skip during template discovery/indexing. Patterns match workspace-relative paths (not basenames) and support `*`, `**`, and `?`; use `**/name` to match at any depth. |
 
 Template discovery is primarily static: the Go helper inspects Go call sites (`ParseFiles`, `ParseGlob`, `ParseFS`, `embed.FS`, `Execute`, `ExecuteTemplate`, template chains/wrappers, and configured framework adapters) to associate template sets, FuncMaps, and data types. Files with no discovered call site still get conservative single-file support. Dynamic runtime expressions remain partial and suppress completeness-dependent diagnostics.
 
@@ -196,7 +197,7 @@ Formatting is opt-in and off by default. The plugin never installs format-on-sav
 | `format.tabWidth` | `integer` (1–16) | `2` | Indent width passed to the template formatter and Prettier. |
 | `format.useTabs` | `boolean` | `false` | Use tabs instead of spaces when formatting. |
 
-Prettier is loaded from the project's own dependencies (`prettier` resolved from the project root). If it is not installed or fails, gohtml-lsp logs the issue and leaves the affected content unchanged. Prettier skips any CSS/JS block containing template actions; raw `<script>`, `<style>`, `<pre>`, and `<textarea>` bodies are handled conservatively. Parse errors result in no formatting edit, and action bytes are preserved byte-for-byte.
+Prettier is loaded from the project's own dependencies (`prettier` resolved from the project root). If it is not installed or fails, gohtml-lsp logs the issue and leaves the affected content unchanged. The built-in formatter preserves raw `<script>`, `<style>`, `<pre>`, and `<textarea>` bodies; Prettier then formats action-free `<style>` and `<script>` blocks and skips any block containing template actions. Parse errors result in no formatting edit, and action bytes are preserved byte-for-byte.
 
 Enable formatting example:
 
