@@ -123,4 +123,4 @@ All MUST items are implemented and exercised, with these explicit implementation
 
 ## 6. Next step
 
-Phase 1 is complete as a v0.1 developer preview. The next phase is Phase 2 (V1 feature complete): widen project discovery, add branch-aware analysis and contextual escaping, complete navigation/diagnostics/formatting scope, and harden cross-platform packaging.
+Phase 1 is complete as a v0.1 developer preview. The next phase is Phase 2 (V1 feature complete); detailed requirements are drafted in [Phase 2 Requirements](phase-2-requirements.md): widen project discovery (including framework adapters), add branch-aware analysis and contextual escaping, complete navigation/diagnostics/formatting scope, and harden cross-platform packaging.

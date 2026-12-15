@@ -30,23 +30,23 @@ Progress is measured by working evidence at each gate, not by dates or hours. Sc
 | Phase 0 tooling | **mise + npm.** mise pins exact Node LTS and Go versions; npm manages Node packages with a committed lockfile. Neovim 0.11+ is installed separately for headless tests. |
 | Inline JS/TS contract | **Project-aware TypeScript per template accepted at Gate 0** (ADR-002). V1 resolves module imports and `tsconfig` paths against the template's project context, including `<script>` and `on*` handlers and the DOM lib. Per-script TypeScript remains the documented fallback. |
 
-### 2.1 Provisional defaults (confirm in Phase 1)
+### 2.1 Defaults carried into V1
 
-These choices are not blocking. They follow the architecture report unless changed during Phase 1.
+These defaults were confirmed in Phase 1; Phase 2 changes are recorded in [Phase 2 Requirements](phase-2-requirements.md).
 
-| Area | Provisional default |
+| Area | V1 default |
 |---|---|
 | Template files | `.gotmpl`, `.gohtml`, `.tmpl`; `.html` is opt-in to avoid hijacking ordinary HTML. |
 | Custom delimiters | Supported in V1 via config and constant `.Delims` discovery. |
-| Formatting | Conservative built-in template formatter, opt-in; format-on-save off by default; Prettier optional for CSS/JS. |
-| Diagnostics | Push in V1; pull only later, never both to the same client. |
-| Go-field rename from Go | V1.1 code action or documented limitation; template-name/variable rename is in V1. |
+| Formatting | Conservative built-in template formatter, opt-in; format-on-save off by default; Prettier limited to action-free CSS/JS blocks. |
+| Diagnostics | Capability-gated pull diagnostics with push fallback; never both to the same client. |
+| Rename from Go | Go-field rename initiated from Go remains V1.1; template-side dot fields are read-only in V1; template names, variables, and FuncMap functions rename in V1. |
 | Multi-root workspaces | V1.1; single root plus single-file mode in V1. |
-| Framework adapters | Hugo, Gin, Echo, Fiber, and similar adapters are post-V1. |
+| Framework adapters | Hugo, Gin, Echo, and Fiber adapters are in Phase 2; other framework adapters are post-V1. |
 
 ### 2.2 Explicit V1 cuts
 
-Project-wide TypeScript refactors and cross-file TS rename, Go-field rename initiated from Go, multi-root workspaces, workspace diagnostics, inline completion, inlay hints, Emmet/Tailwind providers, framework adapters, telemetry, and an aggressive formatter.
+Project-wide TypeScript refactors and cross-file TS rename, Go-field rename initiated from Go or template-side dot-field rename, multi-root workspaces, workspace diagnostics, inline completion, inlay hints, Emmet/Tailwind providers, framework adapters beyond Hugo/Gin/Echo/Fiber, telemetry, and an aggressive formatter.
 
 ---
 
@@ -56,14 +56,14 @@ V1 is a single editor-facing server that makes a real Go `html/template` project
 
 | Region | V1 outcome |
 |---|---|
-| Template actions | Parse diagnostics with spans; completion, hover, definition, references, and rename for templates, variables, functions, and fields; symbols and folding. |
+| Template actions | Parse diagnostics with spans; completion, hover, definition, references, and rename for template names, variables, and FuncMap functions; hover/definition for dot fields/methods; symbols and folding. |
 | Template semantics | Cross-file template graph; set membership and overrides; FuncMap and built-in signatures; dot-type inference from execution sites; contextual-escaping and undefined template/function diagnostics. |
 | HTML | Tag/attribute/value completion and hover, nesting diagnostics, symbols, folding, formatting, links, and branch-aware suppression of false positives. |
 | CSS | Property/value/selector completion, hover, diagnostics, colors, rename, folding, and formatting for `<style>` and `style=`. |
 | JavaScript/TypeScript | Completion, hover, signature help, diagnostics/type checking, local definition/references/rename, folding, and formatting for script regions and `on*` handlers using the accepted project-aware TypeScript contract. |
 | Cross-cutting | One diagnostic publisher, one formatting provider, merged symbols/folding, code actions, UTF-16 end to end, clean Neovim coexistence with gopls. |
 
-**Performance targets:** server ready in under 1 second (helper and gopls lazy); completion p95 under 150 ms typical and under 300 ms large; first syntax diagnostics under 300 ms with 300–500 ms semantic debounce; under 500 MB typical memory and under 1 GB for large TypeScript projects. No template execution and no project-local binaries by default.
+**Performance targets:** cold/degraded requests return within 300 ms; server ready in under 1 second (helper and gopls lazy); warm semantic completion p95 under 100 ms on the acceptance corpus and under 300 ms on large projects; diagnostics refresh under 1 second after edit; large-project semantic readiness target under 5 seconds; under 500 MB typical memory and under 1 GB for large TypeScript projects. No template execution and no project-local binaries by default.
 
 **Release gate:** all V1 must-haves pass on the real-project corpus; source-map and parser fuzz/property tests pass; escaping differential tests match the standard library corpus; packaged installs work on Linux, macOS, and Windows; a clean Neovim install passes `:checkhealth` and the headless integration suite.
 
@@ -154,6 +154,12 @@ Phase 0 ──► Gate 0 ──► Phase 1 (v0.1) ──► Phase 2 (feature com
 ### Phase 2 — V1 feature complete
 
 **Objective:** complete the V1 feature matrix and retire the high-risk semantic and mapping work.
+
+**Detailed requirements:** [Phase 2 Requirements](phase-2-requirements.md).
+
+**Status:** Requirements drafted; Phase 2 implementation has not started.
+
+**Phase 2 decisions:** dynamic/framework discovery (Hugo/Gin/Echo/Fiber plus helper/embedded-string patterns); conservative branch/call-edge semantics and union model; template/variable/FuncMap rename with read-only Go fields; Go 1.25–1.27 escaping fork with differential tests; custom delimiters; capability-gated pull diagnostics with push fallback; npm optional platform packages plus `go install`; concrete latency/memory budgets.
 
 **Deliverables**
 
@@ -247,7 +253,7 @@ For a solo side project these are areas of the codebase, not independent workstr
 
 ### Immediate next step
 
-Phase 1 is implemented as the v0.1 local developer preview; see [Phase 1 Report](phase-1-report.md) for evidence and deviations. The next milestone is Phase 2 (V1 feature complete): dynamic call-site discovery, branch-aware analysis and call-edge dot propagation, contextual escaping, and the remaining V1 feature matrix.
+Phase 1 is implemented as the v0.1 local developer preview; see [Phase 1 Report](phase-1-report.md) for evidence and deviations. Phase 2 requirements are drafted in [Phase 2 Requirements](phase-2-requirements.md). The next milestone is Phase 2 (V1 feature complete): dynamic/framework call-site discovery, branch-aware analysis and call-edge dot propagation, contextual escaping, the remaining V1 feature matrix, and cross-platform packaging.
 
 ---
 
@@ -257,4 +263,5 @@ Phase 1 is implemented as the v0.1 local developer preview; see [Phase 1 Report]
 - [Phase 0 Requirements](phase-0-requirements.md) — detailed requirements, fixture/corpus scope, evidence, and Gate 0 acceptance criteria.
 - [Phase 1 Requirements](phase-1-requirements.md) — v0.1 developer-preview scope, decisions, functional requirements, performance targets, and exit gate.
 - [Phase 1 Report](phase-1-report.md) — v0.1 implementation evidence, corpus measurements, deviations, and known limitations.
+- [Phase 2 Requirements](phase-2-requirements.md) — V1 feature-complete requirements draft and exit gate.
 - Research notes: `research_notes/Go HTML template LSP architecture/` (`prior-art.md`, `go-semantics.md`, `neovim-lsp.md`, `architecture-options.md`).

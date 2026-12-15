@@ -7,6 +7,7 @@ gohtml-lsp is an editor-agnostic LSP for Go `html/template`, covering template a
 - `docs/roadmap.md` — current scope, decisions, phases, and gates.
 - `docs/phase-1-requirements.md` — v0.1 requirements and exit gate.
 - `docs/phase-1-report.md` — v0.1 implementation evidence, deviations, corpus measurements, and known limitations.
+- `docs/phase-2-requirements.md` — Phase 2 V1 feature-complete requirements draft.
 - `docs/phase-0-report.md` — Gate 0 evidence and conditional-pass follow-ups.
 - `docs/adr/` — ADR-001 (runtime contract) and accepted ADR-002 (project-aware inline JS/TS contract).
 - `packages/language-server/README.md` — server CLI, local pack, and Neovim setup.
