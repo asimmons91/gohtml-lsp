@@ -343,10 +343,19 @@ jobs:
       - run: node --no-warnings scripts/pack-binary.mjs --target ${{ matrix.label }}
       - run: node --no-warnings scripts/pack-vscode.mjs --target ${{ matrix.label }}
       - run: npm run verify:vsix -- --target ${{ matrix.label }}
+      - name: Ensure Xvfb for VS Code 1.91 floor
+        if: matrix.os == 'ubuntu-latest' && matrix.vscode == '1.91.0'
+        run: command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb)
       - name: VS Code extension integration (${{ matrix.vscode }})
         env:
           GOHTML_VSCODE_HEADLESS: '1'
-        run: npm run test:vscode:integration -- --vscode-version ${{ matrix.vscode }}
+        shell: bash
+        run: |
+          if [ "${{ matrix.os }}" = "ubuntu-latest" ] && [ "${{ matrix.vscode }}" = "1.91.0" ]; then
+            xvfb-run -a npm run test:vscode:integration -- --vscode-version ${{ matrix.vscode }}
+          else
+            npm run test:vscode:integration -- --vscode-version ${{ matrix.vscode }}
+          fi
 
   release-dry-run:
     name: release dry-run (finalize + metadata)

@@ -197,7 +197,7 @@ test('Phase 5 VS Code executable selection honors bundled metadata and explicit 
     arch: 'x64',
   });
   assert.equal(override.source, 'override');
-  assert.equal(override.path, path.join('/workspace', 'tools', 'gohtml-lsp'));
+  assert.equal(override.path, path.resolve('/workspace', 'tools', 'gohtml-lsp'));
 });
 
 test('Phase 5 .gohtml-lsp.json schema covers the server config contract and validates examples', () => {

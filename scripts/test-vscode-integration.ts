@@ -133,6 +133,42 @@ function runCli(cliExecutable: string, args: string[], cwd: string, env: NodeJS.
   return (result.stdout ?? '').trim();
 }
 
+function supportsOzoneHeadless(version: string): boolean {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
+  if (!match) return true;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  // Electron 29 (VS Code 1.91) hangs with --ozone-platform=headless; use Xvfb
+  // for the minimum-floor compatibility job instead.
+  return major > 1 || (major === 1 && minor >= 100);
+}
+
+function collectLogTail(tempRoot: string, maxChars = 12000): string {
+  const logsRoot = path.join(tempRoot, 'run-user-data', 'logs');
+  if (!fs.existsSync(logsRoot)) return '(no VS Code logs)';
+  const files: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.log$/.test(entry.name) || /Go HTML Template LSP/.test(entry.name)) files.push(full);
+    }
+  };
+  walk(logsRoot);
+  const chunks: string[] = [];
+  for (const file of files.sort()) {
+    try {
+      const stat = fs.statSync(file);
+      if (stat.size > 2_000_000) continue;
+      chunks.push(`--- ${path.relative(tempRoot, file)} ---\n${fs.readFileSync(file, 'utf8')}`);
+    } catch {
+      // best effort
+    }
+  }
+  const joined = chunks.join('\n');
+  return joined.length > maxChars ? joined.slice(-maxChars) : joined || '(no log files)';
+}
+
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   const version = assertManifests(getReleaseVersion());
@@ -203,6 +239,7 @@ async function main(): Promise<void> {
     fs.writeFileSync(path.join(testRunnerDir, 'extension.js'), "'use strict';\nexports.activate = () => {};\nexports.deactivate = () => {};\n");
     const suitePath = path.join(ROOT, 'packages', 'vscode', 'test', 'integration', 'suite.cjs');
     const launchArgs = [
+      fixture,
       '--no-sandbox',
       '--disable-gpu-sandbox',
       '--disable-gpu',
@@ -215,31 +252,58 @@ async function main(): Promise<void> {
       `--user-data-dir=${path.join(tempRoot, 'run-user-data')}`,
       `--extensionDevelopmentPath=${testRunnerDir}`,
       `--extensionTestsPath=${suitePath}`,
-      fixture,
     ];
-    if (process.env.GOHTML_VSCODE_HEADLESS === '1' && process.platform === 'linux') {
+    if (process.env.GOHTML_VSCODE_HEADLESS === '1' && process.platform === 'linux' && supportsOzoneHeadless(options.version)) {
       launchArgs.unshift('--ozone-platform=headless');
     }
+    const timeoutMs = Number(process.env.GOHTML_VSCODE_TEST_TIMEOUT_MS ?? 180_000);
+    let timedOut = false;
+    const childOutput: string[] = [];
     const exitCode = await new Promise<number | null>((resolve, reject) => {
       const child = spawn(vscodeExecutable, launchArgs, {
         cwd: ROOT,
         env,
         stdio: ['ignore', 'pipe', 'pipe'],
       });
+      const timer = setTimeout(() => {
+        timedOut = true;
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+      }, timeoutMs);
+      timer.unref?.();
+      const capture = (chunk: string): void => {
+        childOutput.push(chunk);
+        if (childOutput.length > 400) childOutput.splice(0, childOutput.length - 200);
+      };
       child.stdout.setEncoding('utf8');
       child.stderr.setEncoding('utf8');
       child.stdout.on('data', (chunk: string) => {
+        capture(chunk);
         if (process.env.GOHTML_VSCODE_TEST_VERBOSE) process.stdout.write(`[vscode-test] ${chunk}`);
       });
       child.stderr.on('data', (chunk: string) => {
+        capture(chunk);
         if (process.env.GOHTML_VSCODE_TEST_VERBOSE) process.stderr.write(`[vscode-test] ${chunk}`);
       });
-      child.on('error', reject);
-      child.on('exit', (code) => resolve(code));
+      child.on('error', (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+      child.on('exit', (code) => {
+        clearTimeout(timer);
+        resolve(code);
+      });
     });
-    if (exitCode !== 0) {
+    if (exitCode !== 0 || timedOut) {
       const resultText = fs.existsSync(resultFile) ? fs.readFileSync(resultFile, 'utf8') : '(no result file)';
-      throw new Error(`VS Code integration test exited with ${String(exitCode)}\n${resultText}`);
+      const outputTail = childOutput.join('').slice(-8000);
+      const logTail = collectLogTail(tempRoot);
+      throw new Error(
+        `VS Code integration test exited with ${String(exitCode)}${timedOut ? ` (timed out after ${timeoutMs}ms)` : ''}\n${resultText}\n--- VS Code output tail ---\n${outputTail}\n--- VS Code logs tail ---\n${logTail}`,
+      );
     }
     if (!fs.existsSync(resultFile)) throw new Error('integration test exited without writing result.json');
     const summary = JSON.parse(fs.readFileSync(resultFile, 'utf8'));

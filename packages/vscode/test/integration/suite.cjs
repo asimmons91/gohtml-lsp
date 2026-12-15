@@ -95,13 +95,18 @@ async function run() {
       'hover',
       async () => {
         const results = await vscode.commands.executeCommand('vscode.executeHoverProvider', page.uri, hoverPos);
-        if (!results || results.length === 0) return undefined;
+        if (!results || results.length === 0) {
+          throw new Error(`hover returned no results at ${hoverPos.line}:${hoverPos.character} (language=${page.languageId})`);
+        }
         const flatten = (contents) => Array.isArray(contents) ? contents : contents ? [contents] : [];
         const text = results
           .flatMap((hover) => flatten(hover.contents))
           .map((content) => (typeof content === 'string' ? content : content && typeof content === 'object' ? content.value ?? '' : ''))
           .join('\n');
-        return text.includes('Email') ? results : undefined;
+        if (!text.includes('Email')) {
+          throw new Error(`hover missing Email at ${hoverPos.line}:${hoverPos.character}: ${JSON.stringify(text).slice(0, 1000)}`);
+        }
+        return results;
       },
       30_000,
     );
