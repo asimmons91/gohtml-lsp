@@ -62,17 +62,8 @@ jobs:
                 rc_ok=0
               fi
               if [ "$rc_ok" = "1" ]; then
-                for asset_name in \
-                  "gohtml-language-server-${rc_version}.tgz" \
-                  "gohtml-helper-linux-x64-${rc_version}.tgz" \
-                  "gohtml-helper-linux-arm64-${rc_version}.tgz" \
-                  "gohtml-helper-darwin-x64-${rc_version}.tgz" \
-                  "gohtml-helper-darwin-arm64-${rc_version}.tgz" \
-                  "gohtml-helper-win32-x64-${rc_version}.tgz" \
-                  "gohtml-helper-win32-arm64-${rc_version}.tgz" \
-                  "gohtml-lsp-${rc_version}.cdx.json" \
-                  "THIRD_PARTY_NOTICES.md" \
-                  "SHA256SUMS"; do
+                mapfile -t expected_assets < <(node --input-type=module -e "import { expectedBinaryReleaseAssets } from './scripts/release-lib.mjs'; console.log(expectedBinaryReleaseAssets(process.argv[1]).uploadable.join('\n'));" "$rc_version")
+                for asset_name in "${expected_assets[@]}"; do
                   if [ ! -f "$rc_dir/$asset_name" ]; then rc_ok=0; break; fi
                 done
               fi
@@ -110,9 +101,27 @@ jobs:
     with:
       ref: ${{ needs.validate.outputs.sha }}
 
-  build:
+  build-binaries:
+    name: build (${{ matrix.label }})
     needs: [validate, ci]
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: linux-x64
+            runner: ubuntu-latest
+          - label: linux-arm64
+            runner: ubuntu-24.04-arm
+          - label: darwin-x64
+            runner: macos-15-intel
+          - label: darwin-arm64
+            runner: macos-latest
+          - label: win32-x64
+            runner: windows-latest
+          - label: win32-arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -131,8 +140,46 @@ jobs:
           go-version: '1.27.4'
 
       - run: npm ci
-      - run: npm run pack:release
-      - run: npm run verify:release -- --skip-neovim
+      - run: npm run build
+      - run: node --no-warnings scripts/pack-binary.mjs --target ${{ matrix.label }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: binary-${{ matrix.label }}
+          path: dist/gohtml-lsp-*
+          if-no-files-found: error
+
+  finalize:
+    needs: [validate, build-binaries]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.1'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+
+      - run: npm ci
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: binary-*
+          path: dist
+          merge-multiple: true
+
+      - run: npm run pack:binary:finalize
+      - run: npm run verify:binary -- --metadata-only
 
       - uses: actions/upload-artifact@v7
         with:
@@ -142,7 +189,7 @@ jobs:
 
   clean-install:
     name: clean-install canonical (${{ matrix.label }})
-    needs: build
+    needs: finalize
     strategy:
       fail-fast: false
       matrix:
@@ -202,10 +249,10 @@ jobs:
           path: dist
 
       - run: npm ci
-      - run: npm run verify:release
+      - run: npm run test:binary -- --target ${{ matrix.label }}
 
   publish:
-    needs: [validate, build, clean-install]
+    needs: [validate, finalize, clean-install]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -252,8 +299,13 @@ jobs:
         uses: actions/attest@v4
         with:
           subject-path: |
-            dist/*.tgz
-            dist/*.cdx.json
+            dist/gohtml-lsp-*-linux-x64
+            dist/gohtml-lsp-*-linux-arm64
+            dist/gohtml-lsp-*-darwin-x64
+            dist/gohtml-lsp-*-darwin-arm64
+            dist/gohtml-lsp-*-win32-x64.exe
+            dist/gohtml-lsp-*-win32-arm64.exe
+            dist/gohtml-lsp-*.cdx.json
             dist/THIRD_PARTY_NOTICES.md
             dist/SHA256SUMS
 
@@ -264,8 +316,9 @@ jobs:
         run: |
           set -euo pipefail
           (cd dist && sha256sum -c SHA256SUMS)
-          for asset in dist/*.tgz dist/*.cdx.json dist/THIRD_PARTY_NOTICES.md dist/SHA256SUMS; do
-            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" \
+          mapfile -t assets < <(node --input-type=module -e "import { expectedBinaryReleaseAssets, getReleaseVersion } from './scripts/release-lib.mjs'; console.log(expectedBinaryReleaseAssets(getReleaseVersion()).uploadable.join('\n'));")
+          for asset_name in "${assets[@]}"; do
+            gh attestation verify "dist/$asset_name" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
               --source-ref "refs/tags/$TAG"
           done
@@ -278,7 +331,7 @@ jobs:
           VERSION: ${{ needs.validate.outputs.version }}
         run: |
           set -euo pipefail
-          assets=(dist/*.tgz dist/*.cdx.json dist/THIRD_PARTY_NOTICES.md dist/SHA256SUMS)
+          mapfile -t assets < <(node --input-type=module -e "import { expectedBinaryReleaseAssets, getReleaseVersion } from './scripts/release-lib.mjs'; for (const name of expectedBinaryReleaseAssets(getReleaseVersion()).uploadable) console.log('dist/' + name);")
           CREATED=0
           VERIFIED=0
           cleanup() {
@@ -313,14 +366,12 @@ jobs:
           const version = process.argv[3];
           const data = JSON.parse(execFileSync('gh', ['release', 'view', tag, '--json', 'isPrerelease,assets'], { encoding: 'utf8' }));
           const names = data.assets.map((asset) => asset.name).sort();
+          const labels = ['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64', 'win32-x64', 'win32-arm64'];
           const expected = [
             'SHA256SUMS',
             'THIRD_PARTY_NOTICES.md',
-            `gohtml-language-server-${version}.tgz`,
             `gohtml-lsp-${version}.cdx.json`,
-            ...[
-              'linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64', 'win32-x64', 'win32-arm64',
-            ].map((label) => `gohtml-helper-${label}-${version}.tgz`),
+            ...labels.map((label) => `gohtml-lsp-${version}-${label}${label.startsWith('win32-') ? '.exe' : ''}`),
           ].sort();
           if (JSON.stringify(names) !== JSON.stringify(expected)) {
             throw new Error(`release assets mismatch: expected ${expected.join(', ')}, got ${names.join(', ')}`);

@@ -5,7 +5,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ROOT, expectedReleaseAssets, getReleaseVersion, normalizeNewlines, validateVersion } from './release-lib.mjs';
+import { ROOT, expectedBinaryReleaseAssets, getReleaseVersion, normalizeNewlines, validateVersion } from './release-lib.mjs';
+import { PINNED_NODE_VERSION } from './node-runtime.mjs';
 
 function git(args, fallback = '') {
   try {
@@ -32,9 +33,15 @@ function collectChanges(version) {
 
 function assetList(version, repository) {
   const tag = `v${version}`;
-  const assets = expectedReleaseAssets(version);
+  const assets = expectedBinaryReleaseAssets(version);
   return assets.uploadable.map((name) => {
-    const label = name === assets.checksums ? 'Checksums' : name === assets.sbom ? 'SBOM (CycloneDX 1.5 JSON)' : name === assets.notices ? 'Third-party notices' : 'Release asset';
+    const label = name === assets.checksums
+      ? 'Checksums'
+      : name === assets.sbom
+        ? 'SBOM (CycloneDX 1.5 JSON)'
+        : name === assets.notices
+          ? 'Third-party notices'
+          : 'Release executable';
     return `- [\`${name}\`](https://github.com/${repository}/releases/download/${tag}/${name}) — ${label}`;
   }).join('\n');
 }
@@ -46,7 +53,7 @@ export function generateReleaseNotes(version, options = {}) {
   const knownLimitationsPath = path.join(ROOT, 'docs', 'known-limitations.md');
   const template = fs.readFileSync(templatePath, 'utf8');
   const knownLimitations = fs.readFileSync(knownLimitationsPath, 'utf8').trim().replace(/^## Known limitations\s*/i, '').trim();
-  const assets = expectedReleaseAssets(version);
+  const assets = expectedBinaryReleaseAssets(version);
   const replacements = {
     VERSION: version,
     TAG: `v${version}`,
@@ -55,6 +62,7 @@ export function generateReleaseNotes(version, options = {}) {
     KNOWN_LIMITATIONS: knownLimitations,
     ASSETS: assetList(version, repository),
     SBOM: assets.sbom,
+    NODE_VERSION: PINNED_NODE_VERSION,
   };
   let content = template;
   for (const [key, value] of Object.entries(replacements)) {
@@ -75,8 +83,10 @@ export function validateReleaseNotes(content, version) {
     '## Known limitations',
     '## Integrity and provenance',
     '## License, SBOM, and notices',
-    `gohtml-language-server-${version}.tgz`,
+    `gohtml-lsp-${version}-linux-x64`,
     `gohtml-lsp-${version}.cdx.json`,
+    '--extract-plugin',
+    'embedded Node.js runtime',
   ];
   for (const needle of required) {
     if (!content.includes(needle)) errors.push(`release notes missing required content: ${needle}`);

@@ -17,5 +17,6 @@ for (const mod of inventory.goModules) {
   licenseCounts.set(mod.license, (licenseCounts.get(mod.license) ?? 0) + 1);
 }
 licenseCounts.set(inventory.escapeFork.license, (licenseCounts.get(inventory.escapeFork.license) ?? 0) + 1);
+licenseCounts.set(inventory.nodeRuntime.license, (licenseCounts.get(inventory.nodeRuntime.license) ?? 0) + 1);
 const summary = [...licenseCounts.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([license, count]) => `${license}=${count}`).join(', ');
 console.log(`license audit passed: ${inventory.projectPackages.length} project packages, ${inventory.npmPackages.length} npm packages, ${inventory.goModules.length} Go modules, 1 escaping fork (${summary})`);

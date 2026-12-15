@@ -7,7 +7,8 @@ import {
   ROOT,
   TARGETS,
   assertManifests,
-  expectedReleaseAssets,
+  binaryExecutableName,
+  expectedBinaryReleaseAssets,
   formatChecksumManifest,
   parseChecksumManifest,
   parseReleaseTag,
@@ -24,7 +25,7 @@ import { generateReleaseNotes, validateReleaseNotes } from '../../../scripts/gen
 
 test('release version and tag parsing enforce SemVer RC/final forms', () => {
   assert.deepEqual(parseReleaseTag('v1.0.0'), { tag: 'v1.0.0', version: '1.0.0', prerelease: false, rc: null });
-  assert.deepEqual(parseReleaseTag('v1.0.0-rc.2'), { tag: 'v1.0.0-rc.2', version: '1.0.0-rc.2', prerelease: true, rc: 2 });
+  assert.deepEqual(parseReleaseTag('v1.1.0-rc.2'), { tag: 'v1.1.0-rc.2', version: '1.1.0-rc.2', prerelease: true, rc: 2 });
   for (const bad of ['1.0.0', 'v1.0', 'v1.0.0-beta.1', 'v1.0.0-rc', 'v1.0.0-rc.x', 'v01.0.0', 'v1.0.0-rc.01', '']) {
     assert.throws(() => parseReleaseTag(bad), /invalid release tag/);
   }
@@ -36,27 +37,34 @@ test('release version and tag parsing enforce SemVer RC/final forms', () => {
   assert.ok(validateManifests(wrongVersion).length > 0);
 });
 
-test('release asset contract lists the server and all six platform tarballs', () => {
+test('binary release asset contract lists six executables and metadata', () => {
   const version = assertManifests();
-  const assets = expectedReleaseAssets(version);
-  assert.deepEqual(assets.tarballs, [
-    `gohtml-language-server-${version}.tgz`,
-    ...TARGETS.map((target) => `gohtml-helper-${target.label}-${version}.tgz`),
+  const assets = expectedBinaryReleaseAssets(version);
+  assert.deepEqual(assets.executables, [
+    `gohtml-lsp-${version}-linux-x64`,
+    `gohtml-lsp-${version}-linux-arm64`,
+    `gohtml-lsp-${version}-darwin-x64`,
+    `gohtml-lsp-${version}-darwin-arm64`,
+    `gohtml-lsp-${version}-win32-x64.exe`,
+    `gohtml-lsp-${version}-win32-arm64.exe`,
   ]);
+  assert.equal(binaryExecutableName(version, 'linux-x64'), `gohtml-lsp-${version}-linux-x64`);
+  assert.equal(binaryExecutableName(version, 'win32-arm64'), `gohtml-lsp-${version}-win32-arm64.exe`);
   assert.equal(assets.sbom, `gohtml-lsp-${version}.cdx.json`);
   assert.equal(assets.notices, 'THIRD_PARTY_NOTICES.md');
   assert.equal(assets.checksums, 'SHA256SUMS');
   assert.deepEqual(assets.uploadable, [
-    ...assets.tarballs,
+    ...assets.executables,
     `gohtml-lsp-${version}.cdx.json`,
     'THIRD_PARTY_NOTICES.md',
     'SHA256SUMS',
   ]);
   assert.deepEqual(assets.checksummed, [
-    ...assets.tarballs,
+    ...assets.executables,
     `gohtml-lsp-${version}.cdx.json`,
     'THIRD_PARTY_NOTICES.md',
   ]);
+  assert.equal(TARGETS.length, 6);
 });
 
 test('package validation rejects bundled helpers, wrong metadata, and missing platform targets', () => {
@@ -77,7 +85,7 @@ test('package validation rejects bundled helpers, wrong metadata, and missing pl
     /bin\.gohtml-lsp must be dist\/cli\.js/,
   );
   assert.match(
-    validateServerPackage({ ...serverManifest, version: wrongVersion }, version, ['LICENSE']).join('\n'),
+    validateServerPackage({ ...serverManifest, version: wrongVersion }, version, ['LICENSE', 'README.md', 'package.json', 'dist/cli.js']).join('\n'),
     new RegExp(`server package version must be ${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
   );
 
@@ -138,13 +146,18 @@ test('SBOM, license inventory, notices, and release notes cover all shipped runt
   const version = assertManifests();
   const inventory = collectReleaseInventory(version);
   assert.deepEqual(checkLicenseInventory(inventory), []);
+  assert.equal(inventory.nodeRuntime.version, '26.13.1');
   const notices = generateNotices(version);
   assert.match(notices, /@gohtml\/language-server/);
   assert.match(notices, /@gohtml\/helper-linux-x64/);
+  assert.match(notices, /gohtml-lsp-neovim-plugin/);
   assert.match(notices, /golang\.org\/x\/tools/);
   assert.match(notices, /go-html-template-escaping-fork/);
   assert.match(notices, /BSD-3-Clause/);
   assert.match(notices, /Copyright \(c\) Microsoft Corporation/);
+  assert.match(notices, /## Embedded Node\.js runtime/);
+  assert.match(notices, /Component: `node@26\.13\.1` \(MIT\)/);
+  assert.match(notices, /Node\.js is licensed for use as follows/);
   assert.ok(!notices.includes('no standalone LICENSE file was shipped'), 'notices must contain real license text, not placeholders');
 
   const sbom = buildSbom(version, inventory);
@@ -156,11 +169,17 @@ test('SBOM, license inventory, notices, and release notes cover all shipped runt
   const names = sbom.components.map((component) => component.name);
   assert.ok(names.includes('@gohtml/language-server'));
   assert.ok(names.includes('@gohtml/helper-win32-arm64'));
+  assert.ok(names.includes('gohtml-lsp-neovim-plugin'));
   assert.ok(names.includes('golang.org/x/tools'));
   assert.ok(names.includes('go-html-template-escaping-fork'));
+  assert.ok(names.includes('node'));
   const tampered = structuredClone(sbom);
   tampered.components = tampered.components.filter((component) => component.name !== 'golang.org/x/tools');
   assert.match(validateSbom(tampered, version, inventory).join('\n'), /missing component golang\.org\/x\/tools/);
+  const nodeTampered = structuredClone(sbom);
+  const nodeComponent = nodeTampered.components.find((component: any) => component.name === 'node');
+  nodeComponent.version = '26.0.0';
+  assert.match(validateSbom(nodeTampered, version, inventory).join('\n'), /missing component node@26\.13\.1/);
   const extra = structuredClone(sbom);
   extra.components.push({
     type: 'library',
@@ -191,44 +210,59 @@ test('SBOM, license inventory, notices, and release notes cover all shipped runt
   const notes = generateReleaseNotes(version, { repository: 'example/repo', changes: '- fix: test release notes' });
   assert.deepEqual(validateReleaseNotes(notes, version), []);
   assert.match(notes, new RegExp(`# gohtml-lsp ${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
-  assert.match(notes, new RegExp(`gohtml-language-server-${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.tgz`));
+  assert.match(notes, new RegExp(`gohtml-lsp-${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-linux-x64`));
+  assert.match(notes, /--extract-plugin/);
+  assert.match(notes, /embedded Node\.js runtime/);
   assert.match(notes, /fix: test release notes/);
   assert.match(notes, /Known limitations/);
-  assert.match(notes, /pack:preview/);
-  assert.match(notes, /gohtml-helper-linux-x64-/);
   assert.match(notes, /gh attestation verify/);
+  assert.ok(!notes.includes('gohtml-language-server-'), 'release notes must not advertise retired tarball assets');
   assert.match(validateReleaseNotes(notes.replace('## Installation', '## Setup'), version).join('\n'), /missing required content: ## Installation/);
 });
 
-test('V1 documentation reflects GitHub-Releases-only distribution, migration, manual Neovim setup, and workspace trust', () => {
+test('V1.1 documentation reflects single-binary distribution, plugin extraction, migration, and workspace trust', () => {
   const readme = fs.readFileSync(path.join(ROOT, 'packages', 'language-server', 'README.md'), 'utf8');
-  assert.match(readme, /GitHub Releases/);
+  assert.match(readme, /GitHub Releases single executable|single executable/i);
   assert.match(readme, /not published/i);
+  assert.match(readme, /--extract-plugin/);
   assert.match(readme, /require\('gohtml'\)\.setup/);
-  assert.match(readme, /go -C gohelper install \.\/cmd\/gohtml-go-helper/);
-  assert.match(readme, /pack:preview/);
-  assert.match(readme, /0\.1\.0/);
+  assert.match(readme, /Go 1\.25.?1\.27/);
+  assert.match(readme, /gopls/);
+  assert.match(readme, /embedded Node/i);
+  assert.match(readme, /--force/);
   assert.match(readme, /Workspace trust and security/);
   assert.match(readme, /never executes Go templates/i);
+  assert.match(readme, /GOHTML_CACHE_DIR/);
   assert.ok(!/npm install (?:-g )?@gohtml\//.test(readme), 'README must not present unpublished public npm install commands');
+  assert.ok(!/npm install --no-save \.\/gohtml-language-server/.test(readme), 'README must not present retired tarball install commands');
+  assert.ok(!/curl -LO .*gohtml-language-server-/.test(readme), 'README must not present retired tarball download commands');
   assert.ok(!/templateExtensions = \[\]/.test(readme), 'README must not misuse gohtml-lsp templateExtensions for gopls exclusion');
   const compatibility = fs.readFileSync(path.join(ROOT, 'docs', 'compatibility.md'), 'utf8');
   assert.match(compatibility, /26\.13\.1/);
   assert.match(compatibility, /1\.25.?1\.27/);
   assert.match(compatibility, /0\.11.?0\.13/);
-  assert.match(compatibility, /go -C gohelper install \.\/cmd\/gohtml-go-helper/);
+  assert.match(compatibility, /--extract-plugin/);
+  assert.match(compatibility, /Go 1\.25–1\.27.*installed separately/i);
   const roadmap = fs.readFileSync(path.join(ROOT, 'docs', 'roadmap.md'), 'utf8');
   assert.ok(!/templateExtensions = \[\]/.test(roadmap), 'roadmap must not recommend clearing gohtml-lsp templateExtensions for gopls');
-  assert.match(fs.readFileSync(path.join(ROOT, 'docs', 'release-checklist.md'), 'utf8'), /perf:measure/);
-  assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'release-checklist.md')));
+  const checklist = fs.readFileSync(path.join(ROOT, 'docs', 'release-checklist.md'), 'utf8');
+  assert.match(checklist, /perf:measure/);
+  assert.match(checklist, /pack:binary/);
+  assert.match(checklist, /codesign --verify/);
+  assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'adr', '0003-single-binary-distribution.md')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'phase-4-report.md')));
   assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'known-limitations.md')));
   assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'release-notes-template.md')));
   assert.ok(fs.existsSync(path.join(ROOT, 'LICENSE')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'packages', 'nvim', 'LICENSE')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'packages', 'protocol', 'LICENSE')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'licenses', 'node', 'LICENSE')));
 });
 
-test('release and CI workflows enforce RC/version gates, draft atomic publication, least privilege, checksums, attestations, and corpus/perf checks', () => {
+test('binary release and CI workflows enforce build matrix, canonical clean-install, signing, checksums, attestations, and RC gates', () => {
   const release = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'release.yml'), 'utf8');
   assert.ok(!/npm publish|npm\s+publish/.test(release), 'release workflow must not publish to npm');
+  assert.ok(!/gohtml-helper-.*\.tgz|gohtml-language-server-.*\.tgz/.test(release), 'release workflow must not publish tarballs');
   assert.match(release, /requires a verified passing v\$\{base\}-rc/);
   assert.match(release, /actions\/attest@v4/);
   assert.match(release, /--draft/);
@@ -245,15 +279,21 @@ test('release and CI workflows enforce RC/version gates, draft atomic publicatio
   assert.match(release, /merge-base --is-ancestor/);
   assert.match(release, /verify-release-tag\.mjs/);
   assert.match(release, /all_releases=\$\(gh api/);
+  assert.match(release, /build-binaries/);
+  assert.match(release, /pack-binary\.mjs --target/);
+  assert.match(release, /pack:binary:finalize/);
+  assert.match(release, /verify:binary -- --metadata-only/);
   assert.match(release, /clean-install canonical/);
-  assert.match(release, /npm run verify:release/);
-  assert.equal((release.match(/uses: actions\/checkout@v4/g) ?? []).length, 4);
-  assert.equal((release.match(/persist-credentials: false/g) ?? []).length, 4);
+  assert.match(release, /expectedBinaryReleaseAssets/);
+  assert.equal((release.match(/uses: actions\/checkout@v4/g) ?? []).length, 5);
+  assert.equal((release.match(/persist-credentials: false/g) ?? []).length, 5);
 
   const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   assert.match(ci, /clean-install/);
   assert.match(ci, /windows-11-arm/);
   assert.match(ci, /nvim-win-arm64\.zip/);
+  assert.match(ci, /pack-binary\.mjs --target/);
+  assert.match(ci, /test:binary/);
   assert.match(ci, /npm run corpus:scan/);
   assert.match(ci, /npm run perf:measure/);
   assert.match(ci, /v0\.12\.0/);

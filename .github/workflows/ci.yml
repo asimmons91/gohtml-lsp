@@ -209,4 +209,6 @@ jobs:
         run: node -e "const label = process.platform + '-' + process.arch; console.log('runner target:', label); if (label !== process.env.EXPECTED_LABEL) process.exit(1);"
 
       - run: npm ci
-      - run: npm run test:release
+      - run: npm run build
+      - run: node --no-warnings scripts/pack-binary.mjs --target ${{ matrix.label }}
+      - run: npm run test:binary -- --target ${{ matrix.label }}

@@ -49,6 +49,7 @@ function buildComponents(version, inventory) {
     ...inventory.projectPackages.map((pkg) => componentFromPackage(pkg)),
     ...inventory.npmPackages.map((pkg) => componentFromPackage(pkg)),
     ...inventory.goModules.map(componentFromGoModule),
+    componentFromPackage(inventory.nodeRuntime),
     {
       type: 'library',
       'bom-ref': inventory.escapeFork.bomRef,
@@ -122,6 +123,7 @@ export function validateSbom(sbom, version, inventory = collectReleaseInventory(
   const components = Array.isArray(sbom.components) ? sbom.components : [];
   const expectedComponents = buildComponents(version, inventory);
   const expectedByKey = new Map(expectedComponents.map((component) => [`${component.name}@${component.version}`, component]));
+  if (!inventory.nodeRuntime) errors.push('SBOM inventory missing embedded Node runtime');
   const byName = new Map();
   for (const component of components) {
     const key = `${component.name}@${component.version}`;

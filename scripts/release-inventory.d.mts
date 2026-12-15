@@ -7,6 +7,7 @@ export interface InventoryPackage {
   licenseFile: string | null;
   licenseTextSource?: string;
   licenseText: string;
+  packagePath?: string;
   externalReferences?: { type: string; url: string }[];
   hashes?: { alg: string; content: string }[];
 }
@@ -41,12 +42,14 @@ export interface ReleaseInventory {
   npmPackages: InventoryPackage[];
   goModules: InventoryGoModule[];
   escapeFork: InventoryEscapeFork;
+  nodeRuntime: InventoryPackage;
 }
 
 export const ALLOWED_LICENSES: Set<string>;
 export function collectNpmRuntimePackages(): InventoryPackage[];
 export function collectGoModules(): InventoryGoModule[];
 export function collectProjectPackages(version: string): InventoryPackage[];
+export function collectNodeRuntime(): InventoryPackage;
 export function collectEscapeFork(): InventoryEscapeFork;
 export function collectReleaseInventory(version: string): ReleaseInventory;
 export function checkLicenseInventory(inventory: ReleaseInventory): string[];

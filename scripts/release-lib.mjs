@@ -77,6 +77,31 @@ export function expectedReleaseAssets(version) {
   };
 }
 
+export function binaryExecutableName(version, targetOrLabel) {
+  validateVersion(version);
+  const target = typeof targetOrLabel === 'string'
+    ? TARGETS.find((candidate) => candidate.label === targetOrLabel)
+    : targetOrLabel;
+  if (!target) throw new Error(`unsupported target label: ${String(targetOrLabel)}`);
+  const suffix = target.platform === 'win32' ? '.exe' : '';
+  return `gohtml-lsp-${version}-${target.label}${suffix}`;
+}
+
+export function expectedBinaryReleaseAssets(version) {
+  validateVersion(version);
+  const executables = TARGETS.map((target) => binaryExecutableName(version, target));
+  const sbom = `gohtml-lsp-${version}.cdx.json`;
+  return {
+    executables,
+    sbom,
+    notices: 'THIRD_PARTY_NOTICES.md',
+    checksums: 'SHA256SUMS',
+    releaseNotes: 'RELEASE_NOTES.md',
+    uploadable: [...executables, sbom, 'THIRD_PARTY_NOTICES.md', 'SHA256SUMS'],
+    checksummed: [...executables, sbom, 'THIRD_PARTY_NOTICES.md'],
+  };
+}
+
 export function platformPackageDir(label) {
   return path.join(ROOT, 'packages', `platform-${label}`);
 }

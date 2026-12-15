@@ -53,6 +53,7 @@ export interface LspClientOptions {
   cwd: string;
   env?: NodeJS.ProcessEnv;
   args?: string[];
+  command?: string[];
   initializationOptions?: unknown;
   capabilities?: Record<string, any>;
 }
@@ -76,7 +77,9 @@ export class LspTestClient {
   constructor(private readonly options: LspClientOptions) {}
 
   async start(rootPath: string): Promise<InitializeResult> {
-    const child = spawn(process.execPath, [this.options.serverEntry, '--stdio', ...(this.options.args ?? [])], {
+    const command = this.options.command ?? [process.execPath, this.options.serverEntry, '--stdio', ...(this.options.args ?? [])];
+    const [executable, ...commandArgs] = command;
+    const child = spawn(executable, commandArgs, {
       cwd: this.options.cwd,
       env: { ...process.env, ...this.options.env },
       stdio: ['pipe', 'pipe', 'pipe'],

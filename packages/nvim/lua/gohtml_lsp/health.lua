@@ -152,11 +152,45 @@ local function find_server_js_entry(cmd)
   return nil
 end
 
+local function is_node_command(value)
+  local base = (tostring(value or ''):match('([^/\\]+)$') or ''):lower()
+  return base == 'node' or base == 'node.exe' or base:match('^node%d') ~= nil
+end
+
 local function node_command(cmd)
   local first = tostring((cmd and cmd[1]) or '')
-  local base = (first:match('([^/\\]+)$') or first):lower()
-  if base == 'node' or base == 'node.exe' or base:match('^node%d') then return first end
+  if is_node_command(first) then return first end
   return 'node'
+end
+
+local function packaged_server_executable(cmd)
+  if not cmd or not cmd[1] then return nil end
+  local first = tostring(cmd[1])
+  if is_node_command(first) then return nil end
+  for _, arg in ipairs(cmd) do
+    if is_js_entry(arg) then return nil end
+  end
+  if vim.fn.executable(first) == 1 then return first end
+  return nil
+end
+
+local function read_packaged_manifest(exe)
+  if not exe then return nil end
+  local ok, output = pcall(vim.fn.system, { exe, '--print-manifest' })
+  if not ok or vim.v.shell_error ~= 0 then return nil end
+  local ok_json, decoded = pcall(vim.json.decode, tostring(output))
+  if not ok_json or type(decoded) ~= 'table' then return nil end
+  if decoded.packaged == false or not decoded.target or not decoded.version then return nil end
+  return decoded
+end
+
+local function read_packaged_helper_path(exe)
+  if not exe then return nil end
+  local ok, output = pcall(vim.fn.system, { exe, '--print-helper-path' })
+  if not ok or vim.v.shell_error ~= 0 then return nil end
+  local helper = vim.trim(tostring(output))
+  if helper ~= '' and vim.fn.filereadable(helper) == 1 then return helper end
+  return nil
 end
 
 local function platform_label(cmd)
@@ -280,14 +314,27 @@ function M.run(overrides)
     decoded, config_read_err = read_json(config_file)
   end
 
+  -- Packaged single-binary runtime/helper detection
+  local server_exe = packaged_server_executable(cmd)
+  local binary_manifest = read_packaged_manifest(server_exe)
+  local embedded_helper_path = read_packaged_helper_path(server_exe)
+  if binary_manifest then
+    add('ok', 'Embedded runtime: gohtml-lsp ' .. tostring(binary_manifest.version) .. ' (' .. tostring(binary_manifest.target) .. '), Node ' .. tostring(binary_manifest.nodeVersion))
+  end
+
   -- Node runtime
-  local node_bin = node_command(cmd)
-  if vim.fn.executable(node_bin) == 1 then
-    local ver = vim.trim(vim.fn.system({ node_bin, '--version' }))
-    local node_item = M._version_item('node', ver)
-    add(node_item.level, node_item.msg, node_item.detail)
+  if binary_manifest and binary_manifest.nodeVersion then
+    local node_item = M._version_item('node', tostring(binary_manifest.nodeVersion))
+    add(node_item.level, 'Embedded ' .. node_item.msg, 'Embedded Node runtime inside the gohtml-lsp executable')
   else
-    add('warn', 'node was not found on PATH', 'The Node-based editor server needs Node 26 LTS (>=26.13.1) at runtime; configured node: ' .. tostring(node_bin))
+    local node_bin = node_command(cmd)
+    if vim.fn.executable(node_bin) == 1 then
+      local ver = vim.trim(vim.fn.system({ node_bin, '--version' }))
+      local node_item = M._version_item('node', ver)
+      add(node_item.level, node_item.msg, node_item.detail)
+    else
+      add('warn', 'node was not found on PATH', 'The Node-based editor server needs Node 26 LTS (>=26.13.1) at runtime; configured node: ' .. tostring(node_bin))
+    end
   end
 
   -- Go toolchain (needed by the helper's go/packages analysis)
@@ -306,12 +353,19 @@ function M.run(overrides)
     add('warn', 'gopls was not found on PATH', 'Install gopls separately for ordinary .go files')
   end
 
-  -- Packaged/optional platform helper selection
-  local platform_helper = find_platform_helper(cmd)
+  -- Packaged/embedded/optional platform helper selection
+  local platform_helper = embedded_helper_path
   if platform_helper then
-    add('ok', 'Packaged helper binary available: ' .. platform_helper)
+    add('ok', 'Embedded helper binary available: ' .. platform_helper)
   else
-    add('warn', 'No packaged/optional platform helper found near the server', 'Using configured helper_path/env/PATH or go install fallback')
+    platform_helper = find_platform_helper(cmd)
+    if platform_helper then
+      add('ok', 'Packaged helper binary available: ' .. platform_helper)
+    elseif server_exe then
+      add('error', 'Embedded helper extraction failed', 'Run the executable with --print-helper-path for details; semantic features may degrade')
+    else
+      add('warn', 'No packaged/optional platform helper found near the server', 'Using configured helper_path/env/PATH or go install fallback')
+    end
   end
 
   -- Helper binary + initialize handshake. Match the server order:
@@ -339,11 +393,16 @@ function M.run(overrides)
   end
 
   -- TypeScript SDK
-  local ts = find_typescript_sdk(opts, cmd)
-  if ts then
-    add('ok', 'TypeScript SDK found: ' .. ts)
+  if binary_manifest then
+    local ts_version = binary_manifest.typescriptVersion and (' ' .. tostring(binary_manifest.typescriptVersion)) or ''
+    add('ok', 'Embedded TypeScript SDK available' .. ts_version)
   else
-    add('warn', 'TypeScript SDK not found', 'Project-aware TypeScript needs the server dependency typescript (<7)')
+    local ts = find_typescript_sdk(opts, cmd)
+    if ts then
+      add('ok', 'TypeScript SDK found: ' .. ts)
+    else
+      add('warn', 'TypeScript SDK not found', 'Project-aware TypeScript needs the server dependency typescript (<7)')
+    end
   end
 
   -- Project config and tsconfig

@@ -48,6 +48,14 @@ export function renderNotices(inventory) {
     lines.push('```');
     lines.push('');
   }
+  lines.push('## Embedded Node.js runtime');
+  lines.push('');
+  lines.push(`Component: \`${inventory.nodeRuntime.name}@${inventory.nodeRuntime.version}\` (${inventory.nodeRuntime.license}); source: \`${inventory.nodeRuntime.licenseFile}\`.`);
+  lines.push('');
+  lines.push('```text');
+  lines.push(inventory.nodeRuntime.licenseText.trimEnd());
+  lines.push('```');
+  lines.push('');
   lines.push('## Go modules linked by the native helper');
   lines.push('');
   lines.push('| Module | Version | License |');

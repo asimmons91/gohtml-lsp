@@ -33,7 +33,13 @@ SOFTWARE.`,
 };
 
 function normalizeText(text) {
-  return text.replace(/\r\n/g, '\n').trim() + '\n';
+  return text
+    .replace(/\r\n/g, '\n')
+    .replace(/\t/g, '  ')
+    .split('\n')
+    .map((line) => line.replace(/[ ]+$/, ''))
+    .join('\n')
+    .trim() + '\n';
 }
 
 function npmPurl(name, version) {
@@ -221,9 +227,35 @@ export function collectProjectPackages(version) {
         licenseText: rootLicense,
       };
     }),
+    {
+      name: 'gohtml-lsp-neovim-plugin',
+      version,
+      license: 'MIT',
+      purl: `pkg:generic/gohtml-lsp-neovim-plugin@${version}`,
+      bomRef: `pkg:generic/gohtml-lsp-neovim-plugin@${version}`,
+      licenseFile: 'packages/nvim/LICENSE',
+      licenseTextSource: 'source-file',
+      licenseText: rootLicense,
+    },
   ];
   packages.sort((a, b) => a.name.localeCompare(b.name));
   return packages;
+}
+
+export function collectNodeRuntime() {
+  const checksums = readJson(path.join(ROOT, 'scripts', 'node-runtime-checksums.json'));
+  const version = checksums.version;
+  const licenseFile = path.join(ROOT, 'licenses', 'node', 'LICENSE');
+  return {
+    name: 'node',
+    version,
+    license: 'MIT',
+    purl: `pkg:generic/node@${version}`,
+    bomRef: `pkg:generic/node@${version}`,
+    licenseFile: toRepoRelative(licenseFile),
+    licenseTextSource: 'source-file',
+    licenseText: normalizeText(fs.readFileSync(licenseFile, 'utf8')),
+  };
 }
 
 export function collectEscapeFork() {
@@ -250,6 +282,7 @@ export function collectReleaseInventory(version) {
     npmPackages: collectNpmRuntimePackages(),
     goModules: collectGoModules(),
     escapeFork: collectEscapeFork(),
+    nodeRuntime: collectNodeRuntime(),
   };
 }
 
@@ -270,6 +303,8 @@ export function checkLicenseInventory(inventory) {
   for (const pkg of inventory.npmPackages) check(`npm ${pkg.name}@${pkg.version}`, pkg);
   for (const mod of inventory.goModules) check(`go ${mod.path}@${mod.version}`, mod);
   check(`escaping fork ${inventory.escapeFork.version}`, inventory.escapeFork);
+  if (!inventory.nodeRuntime) errors.push('missing embedded Node runtime inventory');
+  else check(`node ${inventory.nodeRuntime.version}`, inventory.nodeRuntime);
   const escapeDir = path.join(ROOT, 'gohelper', 'internal', 'escape');
   for (const requiredFile of ['LICENSE', 'NOTICE']) {
     if (!fs.existsSync(path.join(escapeDir, requiredFile))) errors.push(`missing gohelper/internal/escape/${requiredFile}`);
