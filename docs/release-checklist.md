@@ -5,11 +5,11 @@ This checklist is gate-driven; there is no fixed release date or soak duration. 
 ## Pre-tag / pre-RC
 
 - [ ] `main` CI is green, including source suites, Go 1.25–1.27, Neovim 0.11–0.13, Node min/latest, corpus/perf, and the six-target single-binary build/clean-install dry-run matrix.
-- [ ] ADR-0003 records the completed packaging spike and selected stock-Node-26 SEA approach; `scripts/node-runtime-checksums.json` pins official Node 26.13.1 archive checksums.
+- [ ] ADR-0003 records the selected stock-Node-26 SEA approach, runnable official-SEA prototype evidence, candidate comparison table, and the accepted evaluation-only SPK1 scope deviation for rejected candidates (project-owner packaging decision); `scripts/node-runtime-checksums.json` pins official Node 26.13.1 archive and binary checksums.
 - [ ] Confirm release version/tag: `v1.1.0-rc.N` for a candidate or `v1.1.0` for final; the tag version MUST match every workspace/package manifest and `package-lock.json`.
 - [ ] Set version with `npm run version:set -- <version>` and regenerate notices (`npm run generate:notices`); commit the version/notices update.
 - [ ] Run `npm run check:licenses`, `npm run check:notices`, `npm run check:security`, `npm run test:all`, `npm run test:pack` (source/dev), and `npm run perf:measure`; record results/performance numbers.
-- [ ] Build and verify canonical binaries on all six native targets (`node --no-warnings scripts/pack-binary.mjs --target <label>` + `npm run test:binary -- --target <label>`), then `npm run pack:binary:finalize` and `npm run test:binary -- --metadata-only`; confirm pinned Node archive/binary checksums, SHA256SUMS, SBOM (Node runtime/npm/Go/plugin components), notices (project MIT license, Node runtime, runtime npm third-party notices, Go `PATENTS`), and release notes.
+- [ ] Build and verify canonical binaries on all six native targets (`node --no-warnings scripts/pack-binary.mjs --target <label>` + `npm run test:binary -- --target <label>`), then `npm run pack:binary:finalize` and `npm run test:binary -- --metadata-only`; on non-macOS development hosts use `npm run pack:binary:dev`/`npm run test:release` as an unsigned local dry-run only. Confirm pinned Node archive/binary checksums, SHA256SUMS, SBOM (Node runtime/npm/Go/plugin components), notices (project MIT license, Node runtime, runtime npm third-party notices, Go `PATENTS`), and release notes.
 - [ ] Verify macOS ad-hoc signatures (`codesign --verify --strict` on executable and extracted helper), Unix executable modes, and no-Node/no-npm clean-install behavior with Go 1.25–1.27 + `gopls` present, including packaged regression suites and binary verification measurements (cold/warm startup, first helper extraction, RSS, size) recorded per target.
 - [ ] Open/merge the version-bump PR through the repository review workflow; confirm `main` is green after merge.
 - [ ] Confirm the tag does not already exist and no GitHub Release/draft exists for it (workflow rejects duplicate/overwritten releases).
@@ -17,7 +17,7 @@ This checklist is gate-driven; there is no fixed release date or soak duration. 
 ## Release candidate tag and gate
 
 - [ ] Push the tag from a commit on `main`: `git tag v1.1.0-rc.N <main-sha> && git push origin v1.1.0-rc.N`.
-- [ ] Confirm the tag workflow validated the tag against `main` ancestry/manifests, ran the full reusable CI gate (source/corpus/performance), built six native artifacts, finalized checksums/SBOM/notices/release notes, verified canonical binaries on all six targets with Node/npm hidden and Go/gopls available, and attested every release asset.
+- [ ] Confirm the tag workflow validated the tag against `main` ancestry/manifests, ran the full reusable CI gate (source/corpus/performance), built six native artifacts, finalized checksums/SBOM/notices/release notes, verified canonical binaries on all six targets with Node/npm hidden from the packaged executable/test environment while Go/gopls are available, and attested every release asset.
 - [ ] Confirm the GitHub Release is marked **prerelease**, contains only six executables + `SHA256SUMS` + SBOM + notices, and no server/helper tarballs or npm install path.
 - [ ] Download published assets into a clean directory and verify:
   - [ ] `sha256sum -c SHA256SUMS` (or SHA-256 equivalent) passes.

@@ -131,8 +131,13 @@ test('pinned Node runtime checksums include archive and binary hashes for all si
 test('secret scanner rejects tokens and assigned secrets in embedded payloads', () => {
   assert.equal(findSecretInText('clean', 'nothing sensitive here'), null);
   assert.match(findSecretInText('token', `ghp_${'a'.repeat(24)}`) ?? '', /GitHub token/);
+  assert.match(findSecretInText('pat', `github_pat_${'a'.repeat(24)}`) ?? '', /GitHub token/);
+  assert.match(findSecretInText('aws', `ASIA${'A'.repeat(16)}`) ?? '', /AWS access key/);
   assert.match(findSecretInText('secret', 'AWS_SECRET_ACCESS_KEY="super-secret-value"') ?? '', /assigned secret/);
+  assert.match(findSecretInText('secret', 'AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG') ?? '', /assigned secret/);
   assert.throws(() => assertNoSecrets('private key', '-----BEGIN OPENSSH PRIVATE KEY-----'), /private key/);
+  assert.throws(() => assertNoSecrets('private key', '-----BEGIN ENCRYPTED PRIVATE KEY-----'), /private key/);
+  assert.throws(() => assertNoSecrets('private key', '-----BEGIN PGP PRIVATE KEY BLOCK-----'), /private key/);
 });
 
 test('checksum manifest validation rejects tampering, missing files, duplicates, and unsafe paths', () => {
@@ -192,6 +197,10 @@ test('SBOM, license inventory, notices, and release notes cover all shipped runt
 
   const sbom = buildSbom(version, inventory);
   assert.deepEqual(validateSbom(sbom, version, inventory), []);
+  const missingNodeInventory = structuredClone(inventory) as any;
+  delete missingNodeInventory.nodeRuntime;
+  assert.match(validateSbom(sbom, version, missingNodeInventory).join('\n'), /missing embedded Node runtime/);
+  assert.match(validateSbom(sbom, version, { ...inventory, npmPackages: undefined } as any).join('\n'), /SBOM inventory incomplete/);
   assert.equal(sbom.bomFormat, 'CycloneDX');
   assert.equal(sbom.specVersion, '1.5');
   assert.equal(sbom.metadata.component.version, version);
@@ -258,6 +267,11 @@ test('SBOM, license inventory, notices, and release notes cover all shipped runt
     validateReleaseNotes(notes.split('Library/Caches/gohtml-lsp').join('Library/Caches/removed'), version).join('\n'),
     /missing required content: Library\/Caches\/gohtml-lsp/,
   );
+  assert.match(notes, /expected one SHA256SUMS entry/);
+  const baseNotes = generateReleaseNotes(version, { repository: 'example/repo', base: 'HEAD' });
+  assert.match(baseNotes, /Initial V1\.1 single-binary release\./);
+  assert.deepEqual(validateReleaseNotes(baseNotes, version), []);
+  assert.throws(() => generateReleaseNotes(version, { repository: 'example/repo', base: 'no-such-ref-for-test' }), /invalid release-notes base ref/);
 });
 
 test('V1.1 documentation reflects single-binary distribution, plugin extraction, migration, and workspace trust', () => {
@@ -273,6 +287,7 @@ test('V1.1 documentation reflects single-binary distribution, plugin extraction,
   assert.match(readme, /Workspace trust and security/);
   assert.match(readme, /never executes Go templates/i);
   assert.match(readme, /GOHTML_CACHE_DIR/);
+  assert.match(readme, /expected one SHA256SUMS entry/);
   assert.ok(!/npm install (?:-g )?@gohtml\//.test(readme), 'README must not present unpublished public npm install commands');
   assert.ok(!/npm install --no-save \.\/gohtml-language-server/.test(readme), 'README must not present retired tarball install commands');
   assert.ok(!/curl -LO .*gohtml-language-server-/.test(readme), 'README must not present retired tarball download commands');
@@ -330,6 +345,7 @@ test('binary release and CI workflows enforce build matrix, canonical clean-inst
   assert.match(release, /pack:binary:finalize/);
   assert.match(release, /verify:binary -- --metadata-only/);
   assert.match(release, /clean-install canonical/);
+  assert.ok((release.match(/needs: \[validate, finalize\]/g) ?? []).length >= 2, 'finalize consumer jobs must directly depend on validate for sha output');
   assert.match(release, /expectedBinaryReleaseAssets/);
   assert.match(release, /Restore Unix executable modes after artifact download/);
   assert.match(release, /find dist -maxdepth 1 -type f -name 'gohtml-lsp-\*' ! -name '\*\.exe' -exec chmod \+x/);
@@ -341,6 +357,8 @@ test('binary release and CI workflows enforce build matrix, canonical clean-inst
   assert.match(release, /neovim: 'v0\.11\.0'[\s\S]*neovim: 'v0\.12\.0'[\s\S]*neovim: 'v0\.13\.0'/);
   assert.match(release, /--report binary-report-/);
   assert.match(release, /binary-report-summary\.mjs/);
+  assert.ok((release.match(/npm run build:server/g) ?? []).length >= 3, 'release verification jobs must build the server bundle before secret scanning');
+  assert.ok((release.match(/npm run corpus:fetch/g) ?? []).length >= 2, 'release binary jobs must fetch the pinned corpus for packaged acceptance coverage');
   assert.equal((release.match(/uses: actions\/checkout@v4/g) ?? []).length, 6);
   assert.equal((release.match(/persist-credentials: false/g) ?? []).length, 6);
 
@@ -356,11 +374,24 @@ test('binary release and CI workflows enforce build matrix, canonical clean-inst
   assert.match(ci, /binary-compat/);
   assert.match(ci, /go: '1\.25\.x'[\s\S]*go: '1\.26\.x'[\s\S]*go: '1\.27\.x'/);
   assert.match(ci, /neovim: 'v0\.11\.0'[\s\S]*neovim: 'v0\.12\.0'[\s\S]*neovim: 'v0\.13\.0'/);
+  assert.match(ci, /release-dry-run/);
+  assert.match(ci, /name: executable-\$\{\{ matrix\.label \}\}/);
+  assert.match(ci, /pattern: executable-\*/);
+  assert.match(ci, /Restore Unix executable modes after artifact download/);
+  assert.match(ci, /pack:binary:finalize/);
+  assert.match(ci, /verify:binary -- --metadata-only/);
+  assert.match(ci, /npm run build:server/);
+  assert.ok((ci.match(/npm run corpus:fetch/g) ?? []).length >= 2, 'CI binary jobs must fetch the pinned corpus for packaged acceptance coverage');
   assert.match(ci, /npm run corpus:scan/);
   assert.match(ci, /npm run perf:measure/);
   assert.match(ci, /v0\.12\.0/);
   assert.match(ci, /26\.13\.1/);
   assert.match(ci, /26\.x/);
+
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.match(pkg.scripts['pack:binary:dev'], /--allow-unsigned-darwin/);
+  assert.match(pkg.scripts['pack:binary:dev'], /--finalize-only/);
+  assert.equal(pkg.scripts['test:release'], 'npm run pack:binary:dev && npm run test:binary');
 });
 
 test('issue templates collect V1.1 executable/runtime details without requiring a user Node install', () => {

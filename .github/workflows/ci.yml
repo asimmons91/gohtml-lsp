@@ -217,7 +217,13 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: node --no-warnings scripts/pack-binary.mjs --target ${{ matrix.label }}
+      - run: npm run corpus:fetch
       - run: npm run test:binary -- --target ${{ matrix.label }} --report binary-report-${{ matrix.label }}.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: executable-${{ matrix.label }}
+          path: dist/gohtml-lsp-*-${{ matrix.label }}*
+          if-no-files-found: error
       - name: Record binary verification measurements
         if: always()
         run: node scripts/binary-report-summary.mjs binary-report-${{ matrix.label }}.json
@@ -272,6 +278,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: node --no-warnings scripts/pack-binary.mjs --target linux-x64
+      - run: npm run corpus:fetch
       - run: npm run test:binary -- --target linux-x64 --report binary-report-go${{ matrix.go }}-nvim${{ matrix.neovim }}.json
       - name: Record binary verification measurements
         if: always()
@@ -282,3 +289,36 @@ jobs:
           name: binary-report-go${{ matrix.go }}-nvim${{ matrix.neovim }}
           path: binary-report-go${{ matrix.go }}-nvim${{ matrix.neovim }}.json
           if-no-files-found: ignore
+
+  release-dry-run:
+    name: release dry-run (finalize + metadata)
+    needs: clean-install
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.1'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+
+      - run: npm ci
+      - run: npm run build:server
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: executable-*
+          path: dist
+          merge-multiple: true
+
+      - name: Restore Unix executable modes after artifact download
+        run: find dist -maxdepth 1 -type f -name 'gohtml-lsp-*' ! -name '*.exe' -exec chmod +x {} +
+
+      - run: npm run pack:binary:finalize
+      - run: npm run verify:binary -- --metadata-only

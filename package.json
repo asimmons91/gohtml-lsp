@@ -26,7 +26,7 @@
     "pack:preview": "npm run build && node scripts/pack-preview.mjs",
     "test:pack": "npm run pack:preview && tsx scripts/verify-pack.ts",
     "pack:release": "npm run pack:binary",
-    "test:release": "npm run pack:binary && npm run test:binary",
+    "test:release": "npm run pack:binary:dev && npm run test:binary",
     "verify:release": "npm run verify:binary",
     "version:set": "node scripts/set-version.mjs",
     "generate:sbom": "node scripts/generate-sbom.mjs",
@@ -39,6 +39,7 @@
     "test:platforms": "node scripts/build-platform-packages.mjs --all",
     "perf:measure": "npm run build && tsx scripts/measure-performance.ts",
     "pack:binary": "npm run build && node --no-warnings scripts/pack-binary.mjs --all",
+    "pack:binary:dev": "npm run build && node --no-warnings scripts/pack-binary.mjs --all --allow-unsigned-darwin && node --no-warnings scripts/pack-binary.mjs --finalize-only",
     "pack:binary:finalize": "node --no-warnings scripts/pack-binary.mjs --finalize-only",
     "verify:binary": "tsx scripts/verify-binary.ts",
     "test:binary": "tsx scripts/verify-binary.ts"

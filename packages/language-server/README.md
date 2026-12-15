@@ -31,12 +31,14 @@ chmod +x gohtml-lsp-1.1.0-linux-x64
 ./gohtml-lsp-1.1.0-linux-x64 --version
 ```
 
-On macOS, verify selected downloads with `grep -F -e '  gohtml-lsp-1.1.0-darwin-arm64' SHA256SUMS | shasum -a 256 -c -` (use your matching target filename). On Windows PowerShell, verify with:
+On macOS, verify selected downloads with `grep -F -e '  gohtml-lsp-1.1.0-darwin-arm64' SHA256SUMS | shasum -a 256 -c -` (use your matching target filename). On Windows PowerShell, verify with (replace `$asset` with your matching target, for example `-win32-arm64.exe`):
 
 ```powershell
-$wanted = @('gohtml-lsp-1.1.0-win32-x64.exe')
-Get-Content SHA256SUMS | Where-Object { $line = $_; $wanted | Where-Object { $line.EndsWith("  $_") } } | ForEach-Object {
-  $hash, $name = $_ -split '\s+', 2
+$asset = 'gohtml-lsp-1.1.0-win32-x64.exe'
+$matches = @(Get-Content SHA256SUMS | Where-Object { $_.EndsWith("  $asset") })
+if ($matches.Count -ne 1) { throw "expected one SHA256SUMS entry for $asset, found $($matches.Count)" }
+foreach ($line in $matches) {
+  $hash, $name = $line -split '\s+', 2
   if ((Get-FileHash $name -Algorithm SHA256).Hash.ToLower() -ne $hash.ToLower()) { throw "checksum mismatch: $name" }
 }
 ```
@@ -103,7 +105,7 @@ gohtml-lsp --print-manifest
 
 ### Helper cache and overrides
 
-The embedded helper is extracted atomically to a user-writable cache keyed by app version/target/helper SHA-256: `$XDG_CACHE_HOME/gohtml-lsp/...` on Linux (or `~/.cache`), `~/Library/Caches/gohtml-lsp/...` on macOS, `%LOCALAPPDATA%\gohtml-lsp\...` on Windows. It is reused on subsequent runs and replaced if corrupted or upgraded. Set `GOHTML_CACHE_DIR` to relocate the cache root, or set `helper.path` in `.gohtml-lsp.json` / `GOHTML_HELPER_BIN` to override the helper. Helper discovery order is `helper.path` > `GOHTML_HELPER_BIN` > embedded extracted helper > `PATH`.
+The embedded helper is extracted atomically to a user-writable cache keyed by app version/target/helper SHA-256: `$XDG_CACHE_HOME/gohtml-lsp/...` on Linux (or `~/.cache`), `~/Library/Caches/gohtml-lsp/...` on macOS, `%LOCALAPPDATA%\gohtml-lsp\...` on Windows. It is reused on subsequent runs and replaced if corrupted or upgraded; stale version/target/hash cache entries older than 24 hours are pruned automatically (never unrelated directories under `GOHTML_CACHE_DIR`). Set `GOHTML_CACHE_DIR` to relocate the cache root, or set `helper.path` in `.gohtml-lsp.json` / `GOHTML_HELPER_BIN` to override the helper. Helper discovery order is `helper.path` > `GOHTML_HELPER_BIN` > embedded extracted helper > `PATH`.
 
 To clear cached helpers/uninstall, remove the `gohtml-lsp` cache directory and the executable (and any extracted plugin directory you created).
 

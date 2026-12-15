@@ -16,7 +16,7 @@ V1.1 single-binary release of gohtml-lsp `{{VERSION}}` for Go `html/template` ed
 - `packages/nvim` is embedded in the executable; run `./gohtml-lsp --extract-plugin <dir>` (or `gohtml-lsp.exe --extract-plugin <dir>`) and add that directory to Neovim's `runtimepath` with manual `require('gohtml').setup({...})` / `cmd = { '/abs/path/to/gohtml-lsp[.exe]', '--stdio' }` setup. Extraction also writes the project `LICENSE` alongside the plugin tree.
 - The `.gohtml-lsp.json` config schema, precedence, `.html` opt-in, opt-in formatting, diagnostics defaults, and all V1 feature behavior are unchanged. Public npm, Mason registry, and upstream nvim-lspconfig packages remain deferred.
 - The embedded helper is extracted to a user cache keyed by app version/target/helper hash: `$XDG_CACHE_HOME/gohtml-lsp/...` (default `~/.cache/gohtml-lsp/...`) on Linux, `~/Library/Caches/gohtml-lsp/...` on macOS, and `%LOCALAPPDATA%\gohtml-lsp\...` on Windows. `helper.path`/`GOHTML_HELPER_BIN` overrides and `GOHTML_CACHE_DIR` are supported.
-- **Cache and uninstall:** to clear cached helpers or uninstall, remove the executable, the extracted plugin directory, and the `gohtml-lsp` cache directory (`~/.cache/gohtml-lsp`, `~/Library/Caches/gohtml-lsp`, or `%LOCALAPPDATA%\gohtml-lsp`; or the `GOHTML_CACHE_DIR` override). Stale version cache directories are pruned automatically on upgrade.
+- **Cache and uninstall:** to clear cached helpers or uninstall, remove the executable, the extracted plugin directory, and the `gohtml-lsp` cache directory (`~/.cache/gohtml-lsp`, `~/Library/Caches/gohtml-lsp`, or `%LOCALAPPDATA%\gohtml-lsp`; or the `GOHTML_CACHE_DIR` override). Stale version/target/hash cache entries older than 24 hours are pruned automatically on upgrade.
 
 ## Installation
 
@@ -35,11 +35,13 @@ On macOS, verify selected downloads with (use your matching macOS asset name):
 ```bash
 grep -F -e '  gohtml-lsp-{{VERSION}}-darwin-arm64' SHA256SUMS | shasum -a 256 -c -
 ```
-On Windows PowerShell, verify with:
+On Windows PowerShell, verify with (replace the asset name with your matching target, for example `-win32-arm64.exe`):
 ```powershell
-$wanted = @('gohtml-lsp-{{VERSION}}-win32-x64.exe')
-Get-Content SHA256SUMS | Where-Object { $line = $_; $wanted | Where-Object { $line.EndsWith("  $_") } } | ForEach-Object {
-  $hash, $name = $_ -split '\s+', 2
+$asset = 'gohtml-lsp-{{VERSION}}-win32-x64.exe'
+$matches = @(Get-Content SHA256SUMS | Where-Object { $_.EndsWith("  $asset") })
+if ($matches.Count -ne 1) { throw "expected one SHA256SUMS entry for $asset, found $($matches.Count)" }
+foreach ($line in $matches) {
+  $hash, $name = $line -split '\s+', 2
   if ((Get-FileHash $name -Algorithm SHA256).Hash.ToLower() -ne $hash.ToLower()) { throw "checksum mismatch: $name" }
 }
 ```

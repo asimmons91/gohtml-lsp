@@ -64,33 +64,71 @@ export function embeddedHelperCachePath(manifest: PackagedManifest): string {
 }
 
 const CACHE_VERSION_RE = /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/;
+const CACHE_LOCK_NAME = '.gohtml-lsp-cache.lock';
+const STALE_CACHE_AGE_MS = 24 * 60 * 60 * 1000;
 
-function pruneOldVersionCaches(manifest: PackagedManifest): void {
-  const base = helperCacheBaseDir();
+function containsLockFile(dir: string): boolean {
   try {
-    // Only touch directories that look like gohtml-lsp versions so a shared
-    // GOHTML_CACHE_DIR override cannot cause unrelated user data to be deleted.
-    for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name === manifest.version) continue;
-      if (!CACHE_VERSION_RE.test(entry.name)) continue;
-      fs.rmSync(path.join(base, entry.name), { recursive: true, force: true });
-    }
-    const versionDir = path.join(base, manifest.version);
-    for (const entry of fs.readdirSync(versionDir, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name === manifest.target) continue;
-      fs.rmSync(path.join(versionDir, entry.name), { recursive: true, force: true });
-    }
-    const targetDir = path.join(versionDir, manifest.target);
-    for (const entry of fs.readdirSync(targetDir, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name === manifest.helperSha256) continue;
-      fs.rmSync(path.join(targetDir, entry.name), { recursive: true, force: true });
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.endsWith('.lock')) return true;
+      if (entry.isDirectory() && containsLockFile(path.join(dir, entry.name))) return true;
     }
   } catch {
-    // Best-effort cache pruning.
+    // If a directory cannot be inspected, treat it as busy/unknown and skip pruning.
+    return true;
+  }
+  return false;
+}
+
+function pruneStaleCacheDir(dir: string): void {
+  try {
+    const stat = fs.statSync(dir);
+    if (Date.now() - stat.mtimeMs < STALE_CACHE_AGE_MS) return;
+    if (containsLockFile(dir)) return;
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  } catch {
+    // Per-entry best effort so one locked/stale entry cannot block others.
   }
 }
 
-function acquireExtractionLock(lockPath: string): () => void {
+function pruneOldVersionCaches(manifest: PackagedManifest): void {
+  const base = helperCacheBaseDir();
+  let baseEntries: fs.Dirent[];
+  try {
+    baseEntries = fs.readdirSync(base, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  // Only touch directories that look like gohtml-lsp versions so a shared
+  // GOHTML_CACHE_DIR override cannot cause unrelated user data to be deleted.
+  for (const entry of baseEntries) {
+    if (!entry.isDirectory() || entry.name === manifest.version || !CACHE_VERSION_RE.test(entry.name)) continue;
+    pruneStaleCacheDir(path.join(base, entry.name));
+  }
+  const versionDir = path.join(base, manifest.version);
+  try {
+    for (const entry of fs.readdirSync(versionDir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === manifest.target) continue;
+      pruneStaleCacheDir(path.join(versionDir, entry.name));
+    }
+  } catch {
+    // Version/target directory may not exist yet or may be concurrently removed.
+  }
+  const targetDir = path.join(versionDir, manifest.target);
+  try {
+    for (const entry of fs.readdirSync(targetDir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === manifest.helperSha256) continue;
+      pruneStaleCacheDir(path.join(targetDir, entry.name));
+    }
+  } catch {
+    // Target/hash directory may not exist yet or may be concurrently removed.
+  }
+}
+
+function acquireExtractionLock(): () => void {
+  const base = helperCacheBaseDir();
+  fs.mkdirSync(base, { recursive: true, mode: 0o700 });
+  const lockPath = path.join(base, CACHE_LOCK_NAME);
   const started = Date.now();
   for (;;) {
     try {
@@ -174,14 +212,21 @@ export function resolveEmbeddedHelper(): EmbeddedHelperResult | undefined {
 
     if (existingValid()) {
       markExecutable();
+      const releasePruneLock = acquireExtractionLock();
+      try {
+        pruneOldVersionCaches(manifest);
+      } finally {
+        releasePruneLock();
+      }
       return { path: finalPath };
     }
 
-    const releaseLock = acquireExtractionLock(`${finalPath}.lock`);
+    const releaseLock = acquireExtractionLock();
     const tempPath = `${finalPath}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
     try {
       if (existingValid()) {
         markExecutable();
+        pruneOldVersionCaches(manifest);
         return { path: finalPath };
       }
       fs.writeFileSync(tempPath, sourceBytes, { mode: 0o755 });
@@ -281,21 +326,56 @@ export function readEmbeddedPluginFile(relativePath: string): Buffer {
   return fs.readFileSync(path.join(pluginRoot(), ...relativePath.split('/')));
 }
 
+function lstatOrUndefined(file: string): fs.Stats | undefined {
+  try {
+    return fs.lstatSync(file);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
+function inspectPluginDestination(destRoot: string, relative: string): { dest: string; parentExists: boolean } {
+  const parts = relative.split('/');
+  if (parts.some((part) => !part || part === '.' || part === '..')) {
+    throw new Error(`invalid embedded plugin path: ${relative}`);
+  }
+  let current = destRoot;
+  for (let i = 0; i < parts.length - 1; i++) {
+    current = path.join(current, parts[i]);
+    const stat = lstatOrUndefined(current);
+    if (!stat) return { dest: path.join(destRoot, ...parts), parentExists: false };
+    if (stat.isSymbolicLink()) {
+      throw new Error(`plugin destination contains a symlink at ${path.relative(destRoot, current)}; refusing to write outside ${destRoot}`);
+    }
+    if (!stat.isDirectory()) {
+      throw new Error(`plugin destination path component is not a directory: ${path.relative(destRoot, current)}`);
+    }
+  }
+  return { dest: path.join(destRoot, ...parts), parentExists: true };
+}
+
 export function extractEmbeddedPlugin(targetDir: string, force = false): { extracted: string[]; unchanged: string[] } {
   const root = pluginRoot();
   if (!fs.existsSync(root)) throw new Error(`embedded Neovim plugin not found at ${root}`);
   const files = listEmbeddedPluginFiles();
   if (files.length === 0) throw new Error('embedded Neovim plugin is empty');
   const destRoot = path.resolve(targetDir);
-  if (fs.existsSync(destRoot) && !fs.statSync(destRoot).isDirectory()) {
-    throw new Error(`plugin destination is not a directory: ${destRoot}`);
+  const destRootStat = lstatOrUndefined(destRoot);
+  if (destRootStat) {
+    if (destRootStat.isSymbolicLink()) throw new Error(`plugin destination is a symlink: ${destRoot}`);
+    if (!destRootStat.isDirectory()) throw new Error(`plugin destination is not a directory: ${destRoot}`);
   }
   const conflicts: string[] = [];
   for (const relative of files) {
     const source = readEmbeddedPluginFile(relative);
-    const dest = path.join(destRoot, ...relative.split('/'));
-    if (fs.existsSync(dest)) {
-      if (!fs.statSync(dest).isFile()) {
+    const { dest, parentExists } = inspectPluginDestination(destRoot, relative);
+    const stat = parentExists ? lstatOrUndefined(dest) : undefined;
+    if (stat) {
+      if (stat.isSymbolicLink()) {
+        throw new Error(`plugin destination contains a symlink at ${relative}; refusing to write outside ${destRoot}`);
+      }
+      if (!stat.isFile()) {
         conflicts.push(relative);
         continue;
       }
@@ -312,10 +392,17 @@ export function extractEmbeddedPlugin(targetDir: string, force = false): { extra
   const unchanged: string[] = [];
   for (const relative of files) {
     const source = readEmbeddedPluginFile(relative);
-    const dest = path.join(destRoot, ...relative.split('/'));
-    if (fs.existsSync(dest) && fs.statSync(dest).isFile() && fs.readFileSync(dest).equals(source)) {
-      unchanged.push(relative);
-      continue;
+    const { dest, parentExists } = inspectPluginDestination(destRoot, relative);
+    const stat = parentExists ? lstatOrUndefined(dest) : undefined;
+    if (stat) {
+      if (stat.isSymbolicLink()) {
+        throw new Error(`plugin destination contains a symlink at ${relative}; refusing to write outside ${destRoot}`);
+      }
+      if (!stat.isFile()) throw new Error(`plugin destination contains a non-file entry: ${relative}`);
+      if (fs.readFileSync(dest).equals(source)) {
+        unchanged.push(relative);
+        continue;
+      }
     }
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, source);

@@ -3,11 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const SECRET_PATTERNS = [
-  { name: 'private key', re: /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/ },
-  { name: 'GitHub token', re: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/ },
+  { name: 'private key', re: /-----BEGIN (?:ENCRYPTED )?(?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----|-----BEGIN PGP PRIVATE KEY BLOCK-----/ },
+  { name: 'GitHub token', re: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/ },
   { name: 'npm token', re: /\bnpm_[A-Za-z0-9]{30,}\b/ },
-  { name: 'AWS access key', re: /\bAKIA[0-9A-Z]{16}\b/ },
-  { name: 'assigned secret', re: /\b(?:AWS_SECRET_ACCESS_KEY|GITHUB_TOKEN|NPM_TOKEN)\s*[:=]\s*["'][^"']{8,}["']/ },
+  { name: 'AWS access key', re: /\b(?:AKIA|ASIA|AIDA|AROA|AIPA|ANPA|ANVA)[0-9A-Z]{16}\b/ },
+  { name: 'assigned secret', re: /\b(?:AWS_SECRET_ACCESS_KEY|GITHUB_TOKEN|NPM_TOKEN)\s*[:=]\s*(?:["'][^"']{8,}["']|[^\s"'`]{8,})/ },
 ];
 
 export function findSecretInText(label, text, skipPatterns = []) {

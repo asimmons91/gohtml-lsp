@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Generates GitHub Release notes from docs/release-notes-template.md.
-// Usage: node scripts/generate-release-notes.mjs [--version <version>] [--out <file>] [--changes <text>]
+// Usage: node scripts/generate-release-notes.mjs [--version <version>] [--out <file>] [--changes <text>] [--base <ref>]
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,19 +16,38 @@ function git(args, fallback = '') {
   }
 }
 
-function collectChanges(version) {
+function collectChanges(version, baseOverride) {
   const tag = `v${version}`;
   const isPrerelease = version.includes('-rc.');
   const tagExists = Boolean(git(['rev-parse', '--verify', `${tag}^{commit}`]));
   const target = tagExists ? tag : 'HEAD';
-  const describeArgs = ['describe', '--tags', '--abbrev=0'];
-  if (!isPrerelease) describeArgs.push('--exclude', '*-rc.*');
-  describeArgs.push(tagExists ? `${tag}^` : 'HEAD');
-  const previous = git(describeArgs);
-  const range = previous ? `${previous}..${target}` : target;
+  const targetParent = tagExists ? `${tag}^` : target;
+  let previous = '';
+  if (baseOverride) {
+    previous = baseOverride.trim();
+    if (!previous || !git(['rev-parse', '--verify', `${previous}^{commit}`])) {
+      throw new Error(`invalid release-notes base ref: ${String(baseOverride)}`);
+    }
+  } else if (!isPrerelease) {
+    // Final release notes compare against the latest RC for this version when
+    // present (otherwise the fallback below uses the previous release tag).
+    const rcTags = git(['tag', '--list', `v${version}-rc.*`, '--merged', targetParent, '--sort=-v:refname']);
+    previous = rcTags.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? '';
+  }
+  if (!previous) {
+    const describeArgs = ['describe', '--tags', '--abbrev=0'];
+    if (!isPrerelease) describeArgs.push('--exclude', '*-rc.*');
+    describeArgs.push(targetParent);
+    previous = git(describeArgs);
+  }
+  if (!previous) {
+    // Do not dump the entire repository history when there is no prior tag;
+    // callers can pass an explicit base ref/commit via --base.
+    return '- Initial V1.1 single-binary release.';
+  }
+  const range = `${previous}..${target}`;
   const log = git(['log', '--no-merges', '--pretty=format:- %s (%h)', '-n', '200', range]);
-  if (log) return log;
-  return '- Initial V1 release.';
+  return log || '- Initial V1.1 single-binary release.';
 }
 
 function assetList(version, repository) {
@@ -58,7 +77,7 @@ export function generateReleaseNotes(version, options = {}) {
     VERSION: version,
     TAG: `v${version}`,
     REPOSITORY: repository,
-    CHANGES: options.changes ?? collectChanges(version),
+    CHANGES: options.changes ?? collectChanges(version, options.base),
     KNOWN_LIMITATIONS: knownLimitations,
     ASSETS: assetList(version, repository),
     SBOM: assets.sbom,
@@ -122,6 +141,8 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     : path.join(ROOT, 'dist', 'RELEASE_NOTES.md');
   const changesIndex = args.indexOf('--changes');
   const changes = changesIndex >= 0 && args[changesIndex + 1] ? args[changesIndex + 1] : undefined;
-  const { content } = writeReleaseNotes(version, outFile, { changes });
+  const baseIndex = args.indexOf('--base');
+  const base = baseIndex >= 0 && args[baseIndex + 1] ? args[baseIndex + 1] : undefined;
+  const { content } = writeReleaseNotes(version, outFile, { changes, base });
   console.log(`wrote ${path.relative(process.cwd(), outFile)} (${normalizeNewlines(content).length} bytes)`);
 }

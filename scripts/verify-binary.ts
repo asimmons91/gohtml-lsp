@@ -126,7 +126,9 @@ function resolveOnPath(name: string): string | undefined {
     if (!dir) continue;
     const candidate = path.join(dir, name);
     try {
-      if (fs.statSync(candidate).isFile()) return candidate;
+      if (!fs.statSync(candidate).isFile()) continue;
+      if (process.platform !== 'win32') fs.accessSync(candidate, fs.constants.X_OK);
+      return candidate;
     } catch {
       // continue
     }
@@ -146,8 +148,9 @@ function sanitizedEnv(tempRoot: string, cacheDir: string): { env: NodeJS.Process
     if (hasHidden) continue;
     if (!cleanToolDirs.includes(dir)) cleanToolDirs.push(dir);
   }
-  const allowedBinDir = path.join(tempRoot, 'allowed-bin');
+  const allowedBinDir = path.join(tempRoot, `allowed-bin-${crypto.randomBytes(4).toString('hex')}`);
   let allowedBinHasTools = false;
+  const fallbackEnv: NodeJS.ProcessEnv = {};
   for (const name of keepNames) {
     const alreadyAvailable = cleanToolDirs.some((dir) => fs.existsSync(path.join(dir, name)));
     if (alreadyAvailable) continue;
@@ -160,6 +163,19 @@ function sanitizedEnv(tempRoot: string, cacheDir: string): { env: NodeJS.Process
     } catch {
       fs.copyFileSync(source, destination);
       if (process.platform !== 'win32') fs.chmodSync(destination, 0o755);
+      // A copied single executable may lose sibling layout metadata; preserve
+      // toolchain/runtime locations when they can be discovered from the source.
+      if (/^go(?:\.exe)?$/i.test(name)) {
+        try {
+          const goroot = execFileSync(source, ['env', 'GOROOT'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+          if (goroot) fallbackEnv.GOROOT = goroot;
+        } catch {
+          // best effort
+        }
+      } else if (/^nvim(?:\.exe)?$/i.test(name)) {
+        const runtime = path.resolve(path.dirname(source), '..', 'share', 'nvim', 'runtime');
+        if (fs.existsSync(runtime)) fallbackEnv.VIMRUNTIME = runtime;
+      }
     }
     allowedBinHasTools = true;
   }
@@ -171,7 +187,7 @@ function sanitizedEnv(tempRoot: string, cacheDir: string): { env: NodeJS.Process
     }
   }
   const sanitizedPath = sanitizedDirs.join(path.delimiter);
-  const env: NodeJS.ProcessEnv = { ...process.env, PATH: sanitizedPath, GOHTML_CACHE_DIR: cacheDir };
+  const env: NodeJS.ProcessEnv = { ...process.env, ...fallbackEnv, PATH: sanitizedPath, GOHTML_CACHE_DIR: cacheDir };
   delete env.GOHTML_HELPER_BIN;
   delete env.GOHTML_LSP_SERVER;
   delete env.NODE_PATH;
@@ -180,19 +196,25 @@ function sanitizedEnv(tempRoot: string, cacheDir: string): { env: NodeJS.Process
 }
 
 function scanPackagingPayloadsForSecrets(): void {
+  const serverBundle = path.join(ROOT, 'packages', 'language-server', 'dist', 'cli.js');
+  ensure(fs.existsSync(serverBundle), 'missing server bundle for secret scan; run npm run build:server first');
   const paths = [
-    path.join(ROOT, 'packages', 'language-server', 'dist', 'cli.js'),
+    serverBundle,
     path.join(ROOT, 'packages', 'language-server', 'package.json'),
     path.join(ROOT, 'THIRD_PARTY_NOTICES.md'),
     path.join(ROOT, 'LICENSE'),
   ];
   for (const file of paths) {
-    if (fs.existsSync(file)) scanFileForSecrets(file, path.relative(ROOT, file));
+    ensure(fs.existsSync(file), `missing packaging input for secret scan: ${path.relative(ROOT, file)}`);
+    scanFileForSecrets(file, path.relative(ROOT, file));
   }
-  scanDirectoryForSecrets(path.join(ROOT, 'packages', 'nvim'), 'packages/nvim');
+  const pluginDir = path.join(ROOT, 'packages', 'nvim');
+  ensure(fs.existsSync(pluginDir), `missing plugin payload for secret scan: ${path.relative(ROOT, pluginDir)}`);
+  scanDirectoryForSecrets(pluginDir, 'packages/nvim');
   for (const pkg of collectNpmRuntimePackages()) {
     const dir = path.join(ROOT, pkg.packagePath);
-    if (fs.existsSync(dir)) scanDirectoryForSecrets(dir, pkg.packagePath);
+    ensure(fs.existsSync(dir), `missing runtime dependency for secret scan: ${pkg.packagePath}`);
+    scanDirectoryForSecrets(dir, pkg.packagePath);
   }
 }
 
@@ -475,8 +497,9 @@ async function verifyDegradedNoHelper(executable: string, tempRoot: string, env:
 
 async function verifyPackagedRegression(executable: string, tempRoot: string): Promise<Record<string, unknown>> {
   const regressionCache = path.join(tempRoot, 'regression-cache');
+  const { env: sanitized } = sanitizedEnv(tempRoot, regressionCache);
   const env: NodeJS.ProcessEnv = {
-    ...process.env,
+    ...sanitized,
     GOHTML_TEST_SERVER_BIN: executable,
     GOHTML_CACHE_DIR: regressionCache,
   };
@@ -660,25 +683,42 @@ async function verifyTargetExecutable(target: (typeof TARGETS)[number], executab
     assert.equal(sha256File(paths[0]), manifest.helperSha256);
     const concurrentLsp = await verifyConcurrentLspStarts(executable, tempRoot);
 
-    // Stale/current cache pruning must preserve unrelated directories under GOHTML_CACHE_DIR.
+    // Stale/current cache pruning must preserve unrelated directories and active/locked entries under GOHTML_CACHE_DIR.
     const pruneCache = path.join(tempRoot, 'prune-cache');
     const unrelatedDir = path.join(pruneCache, 'keepme');
     fs.mkdirSync(unrelatedDir, { recursive: true });
     fs.writeFileSync(path.join(unrelatedDir, 'keep.txt'), 'preserve me');
+    const oldTime = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    const ageDir = (dir: string) => fs.utimesSync(dir, oldTime, oldTime);
     const oldVersionDir = path.join(pruneCache, '0.0.1');
     fs.mkdirSync(path.join(oldVersionDir, 'legacy'), { recursive: true });
+    ageDir(oldVersionDir);
+    const lockedVersionDir = path.join(pruneCache, '1.2.3');
+    fs.mkdirSync(path.join(lockedVersionDir, 'legacy'), { recursive: true });
+    fs.writeFileSync(path.join(lockedVersionDir, 'active.lock'), 'active');
+    ageDir(lockedVersionDir);
     const staleHashDir = path.join(pruneCache, version, target.label, '0'.repeat(64));
     fs.mkdirSync(staleHashDir, { recursive: true });
     fs.writeFileSync(path.join(staleHashDir, 'stale'), 'stale');
+    ageDir(staleHashDir);
     const staleTargetDir = path.join(pruneCache, version, 'stale-target');
     fs.mkdirSync(staleTargetDir, { recursive: true });
+    ageDir(staleTargetDir);
     const pruneEnv = { ...env, GOHTML_CACHE_DIR: pruneCache };
     const prunedPath = runCapture(executable, ['--print-helper-path'], pruneEnv, tempRoot);
     assert.equal(prunedPath.status, 0, prunedPath.stderr);
     assert.ok(fs.existsSync(path.join(unrelatedDir, 'keep.txt')), 'unrelated GOHTML_CACHE_DIR directory was removed');
+    assert.ok(fs.existsSync(lockedVersionDir), 'locked cache directory was removed during active lock');
     assert.ok(!fs.existsSync(oldVersionDir), 'old version cache directory was not pruned');
     assert.ok(!fs.existsSync(staleHashDir), 'stale helper hash cache directory was not pruned');
     assert.ok(!fs.existsSync(staleTargetDir), 'stale target cache directory was not pruned');
+    // Warm cache-hit runs still prune newly stale entries.
+    const staleOnHitDir = path.join(pruneCache, '0.0.2');
+    fs.mkdirSync(staleOnHitDir, { recursive: true });
+    ageDir(staleOnHitDir);
+    const hitRun = runCapture(executable, ['--print-helper-path'], pruneEnv, tempRoot);
+    assert.equal(hitRun.status, 0, hitRun.stderr);
+    assert.ok(!fs.existsSync(staleOnHitDir), 'stale cache was not pruned on warm cache hit');
 
     // Read-only install directory: run from a read-only directory and do not write beside executable.
     const readonlyDir = path.join(tempRoot, 'readonly-install');

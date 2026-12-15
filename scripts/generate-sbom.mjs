@@ -121,9 +121,16 @@ export function validateSbom(sbom, version, inventory = collectReleaseInventory(
   if (rootLicenseIds.length !== 1 || rootLicenseIds[0] !== 'MIT') errors.push('SBOM metadata.component license must be MIT');
 
   const components = Array.isArray(sbom.components) ? sbom.components : [];
+  if (!inventory || typeof inventory !== 'object' || !Array.isArray(inventory.projectPackages) || !Array.isArray(inventory.npmPackages) || !Array.isArray(inventory.goModules) || !inventory.escapeFork) {
+    errors.push('SBOM inventory incomplete');
+    return errors;
+  }
+  if (!inventory.nodeRuntime) {
+    errors.push('SBOM inventory missing embedded Node runtime');
+    return errors;
+  }
   const expectedComponents = buildComponents(version, inventory);
   const expectedByKey = new Map(expectedComponents.map((component) => [`${component.name}@${component.version}`, component]));
-  if (!inventory.nodeRuntime) errors.push('SBOM inventory missing embedded Node runtime');
   const byName = new Map();
   for (const component of components) {
     const key = `${component.name}@${component.version}`;
