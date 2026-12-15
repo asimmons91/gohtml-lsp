@@ -85,13 +85,17 @@ func main() {
   }
 }
 
-async function verifyLspSmoke(installedCli: string, tempRoot: string, version: string): Promise<void> {
-  const projectDir = path.join(tempRoot, 'release-lsp-project');
+async function verifyLspSmoke(
+  installedCli: string,
+  projectDir: string,
+  version: string,
+  helperOverride = '',
+): Promise<void> {
   writeProject(projectDir);
   const page = path.join(projectDir, 'page.gotmpl');
   const uri = pathToFileURL(page).href;
   const text = fs.readFileSync(page, 'utf8');
-  const env = { ...process.env, GOHTML_HELPER_BIN: '' };
+  const env = { ...process.env, GOHTML_HELPER_BIN: helperOverride };
   const client = new LspTestClient({
     serverEntry: installedCli,
     cwd: projectDir,
@@ -120,8 +124,38 @@ async function verifyLspSmoke(installedCli: string, tempRoot: string, version: s
   } finally {
     await client.dispose();
   }
-  const cliVersion = execFileSync(process.execPath, [installedCli, '--version'], { cwd: tempRoot, encoding: 'utf8' }).trim();
+  const cliVersion = execFileSync(process.execPath, [installedCli, '--version'], { cwd: projectDir, encoding: 'utf8' }).trim();
   assert.equal(cliVersion, `gohtml-lsp ${version}`);
+}
+
+async function verifyDegradedHtmlCss(installedCli: string, tempRoot: string): Promise<void> {
+  const fixtureDir = path.join(ROOT, 'fixtures', 'phase1');
+  const page = path.join(fixtureDir, 'page.gotmpl');
+  const uri = pathToFileURL(page).href;
+  const text = fs.readFileSync(page, 'utf8');
+  const lines = text.split('\n');
+  const styleLine = lines.findIndex((line) => line.includes('.card {'));
+  assert.ok(styleLine >= 0, 'fixture CSS rule not found');
+  const position = { line: styleLine + 2, character: 0 };
+  const client = new LspTestClient({
+    serverEntry: installedCli,
+    cwd: fixtureDir,
+    env: { ...process.env, GOHTML_HELPER_BIN: '' },
+  });
+  try {
+    await client.start(fixtureDir);
+    client.didOpen(uri, 'gotmpl', text);
+    let labels: string[] = [];
+    const deadline = Date.now() + 15_000;
+    while (!labels.includes('color') && Date.now() < deadline) {
+      const items = await client.completion(uri, position, 5000);
+      labels = items.map((item) => item.label);
+      if (!labels.includes('color')) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.ok(labels.includes('color'), `degraded server missing CSS completion: ${JSON.stringify(labels.slice(0, 20))}`);
+  } finally {
+    await client.dispose();
+  }
 }
 
 function runNeovimSmoke(
@@ -254,7 +288,7 @@ async function main(): Promise<void> {
     const helperErrors = validateHelperPackage(helperManifest, hostTarget, version, helperFiles);
     assert.deepEqual(helperErrors, [], `helper package validation failed: ${helperErrors.join('; ')}`);
 
-    await verifyLspSmoke(installedCli, tempRoot, version);
+    await verifyLspSmoke(installedCli, path.join(tempRoot, 'release-lsp-project'), version);
     summary.lspSmoke = true;
 
     if (!skipNeovim) {
@@ -269,6 +303,32 @@ async function main(): Promise<void> {
     } else {
       summary.neovimSmoke = 'skipped';
     }
+
+    // Validate the documented go install fallback and helper-absent degradation.
+    const gobin = path.join(tempRoot, 'gobin');
+    fs.mkdirSync(gobin, { recursive: true });
+    execFileSync('go', ['-C', path.join(ROOT, 'gohelper'), 'install', './cmd/gohtml-go-helper'], {
+      cwd: ROOT,
+      env: { ...process.env, GOBIN: gobin },
+      stdio: 'pipe',
+    });
+    const fallbackHelper = path.join(gobin, hostTarget.exe);
+    ensure(fs.existsSync(fallbackHelper), `go install fallback binary missing: ${fallbackHelper}`);
+    await verifyLspSmoke(installedCli, path.join(tempRoot, 'release-fallback-project'), version, fallbackHelper);
+    summary.goInstallFallback = true;
+
+    const degradedRoot = path.join(tempRoot, 'degraded-install');
+    fs.mkdirSync(degradedRoot, { recursive: true });
+    fs.writeFileSync(path.join(degradedRoot, 'package.json'), JSON.stringify({ name: 'gohtml-degraded-verify', private: true }));
+    execFileSync(npm, ['install', '--no-audit', '--no-fund', '--omit=optional', serverTarball], {
+      cwd: degradedRoot,
+      stdio: 'pipe',
+      shell: npmShell,
+    });
+    const degradedCli = path.join(degradedRoot, 'node_modules', '@gohtml', 'language-server', 'dist', 'cli.js');
+    ensure(fs.existsSync(degradedCli), 'degraded server install missing CLI');
+    await verifyDegradedHtmlCss(degradedCli, tempRoot);
+    summary.helperMissingDegradation = true;
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }

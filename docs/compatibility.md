@@ -28,7 +28,7 @@ The native Go helper is released for all six targets below; the server tarball i
 
 - V1 is distributed from **GitHub Releases only** as the server tarball, six platform helper tarballs, `SHA256SUMS`, SBOM, and third-party notices. Public npm publishing and npm registry provenance are not provided for V1.
 - Mason registry packages and an upstream nvim-lspconfig configuration are not provided for V1; Neovim setup is manual as documented in [`packages/language-server/README.md`](../packages/language-server/README.md).
-- `go install ./gohelper/cmd/gohtml-go-helper` from the release source archive or repository checkout is the documented helper fallback: select the binary with `helper.path` or `GOHTML_HELPER_BIN`.
+- `go -C gohelper install ./cmd/gohtml-go-helper` from the release source archive or repository checkout is the documented helper fallback: select the binary with `helper.path` or `GOHTML_HELPER_BIN`.
 
 ## Outside the matrix
 

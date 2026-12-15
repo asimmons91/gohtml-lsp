@@ -17,8 +17,13 @@ export const TARGETS = [
 export const SERVER_PACKAGE_DIR = path.join(ROOT, 'packages', 'language-server');
 export const PROTOCOL_PACKAGE_DIR = path.join(ROOT, 'packages', 'protocol');
 
-const VERSION_RE = /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/;
-const TAG_RE = /^v(\d+\.\d+\.\d+)(?:-rc\.(\d+))?$/;
+const NUM = '(?:0|[1-9]\\d*)';
+const VERSION_RE = new RegExp(`^${NUM}\\.${NUM}\\.${NUM}(?:-rc\\.${NUM})?$`);
+const TAG_RE = new RegExp(`^v(${NUM}\\.${NUM}\\.${NUM})(?:-rc\\.(${NUM}))?$`);
+
+export function toRepoRelative(file) {
+  return path.relative(ROOT, file).split(path.sep).join('/');
+}
 
 export function validateVersion(version) {
   if (typeof version !== 'string' || !VERSION_RE.test(version)) {

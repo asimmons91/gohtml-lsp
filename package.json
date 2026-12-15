@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=26.13.1"
+    "node": ">=26.13.1 <27"
   },
   "workspaces": [
     "packages/protocol",
@@ -32,6 +32,7 @@
     "generate:notices": "node scripts/generate-notices.mjs",
     "check:notices": "node scripts/generate-notices.mjs --check",
     "check:licenses": "node scripts/check-licenses.mjs",
+    "check:security": "node scripts/check-security.mjs",
     "corpus:fetch": "tsx scripts/fetch-corpus.ts",
     "corpus:scan": "npm run build:helper && tsx scripts/scan-corpus.ts",
     "test:platforms": "node scripts/build-platform-packages.mjs --all",

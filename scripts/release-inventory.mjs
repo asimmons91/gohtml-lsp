@@ -1,10 +1,36 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, TARGETS, readJson } from './release-lib.mjs';
+import { ROOT, TARGETS, readJson, toRepoRelative } from './release-lib.mjs';
 
 export const ALLOWED_LICENSES = new Set(['MIT', 'ISC', 'Apache-2.0', 'BSD-3-Clause', 'BSD-2-Clause', '0BSD']);
 const GO_MODULE_PATH = 'gohtml-lsp/gohelper';
+const NPM_LICENSE_OVERRIDES = {
+  '@vscode/l10n@0.0.18': {
+    license: 'MIT',
+    text: `MIT License
+
+Copyright (c) Microsoft Corporation.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`,
+  },
+};
 
 function normalizeText(text) {
   return text.replace(/\r\n/g, '\n').trim() + '\n';
@@ -35,7 +61,7 @@ function findLicenseFile(dir) {
     return null;
   }
   const matches = names
-    .filter((name) => /^(licen[cs]e|copying)(\.(md|txt|markdown))?$/i.test(name))
+    .filter((name) => /^(licen[cs]e|copying)([-._].*)?$/i.test(name))
     .sort((a, b) => a.localeCompare(b));
   if (matches.length === 0) return null;
   return path.join(dir, matches[0]);
@@ -84,26 +110,34 @@ export function collectNpmRuntimePackages() {
     if (!key.startsWith('node_modules/')) continue;
     if (value?.dev === true) continue;
     if (key.startsWith('node_modules/@gohtml/')) continue;
-    if (!value?.version || !value?.license) continue;
+    if (value?.link === true) continue;
     const marker = 'node_modules/';
     const name = value.name ?? key.slice(key.lastIndexOf(marker) + marker.length);
-    const license = normalizeLicense(value.license);
+    const version = typeof value.version === 'string' && value.version ? value.version : 'unknown';
     const dir = path.join(ROOT, key);
     const licenseFile = findLicenseFile(dir);
-    const licenseText = readLicenseText(
-      licenseFile,
-      `${name} is distributed under the ${license} license (declared in package.json; no standalone LICENSE file was shipped).`,
-    );
+    const override = NPM_LICENSE_OVERRIDES[`${name}@${version}`];
+    const license = normalizeLicense(value.license) || override?.license || 'UNKNOWN';
+    let licenseText = '';
+    let licenseTextSource = 'missing';
+    if (licenseFile) {
+      licenseText = readLicenseText(licenseFile, '');
+      licenseTextSource = 'package-file';
+    } else if (override) {
+      licenseText = normalizeText(override.text);
+      licenseTextSource = 'override';
+    }
     packages.push({
       name,
-      version: value.version,
+      version,
       license,
-      purl: npmPurl(name, value.version),
-      bomRef: npmPurl(name, value.version),
+      purl: npmPurl(name, version),
+      bomRef: npmPurl(name, version),
       externalReferences: value.resolved ? [{ type: 'distribution', url: value.resolved }] : [],
       hashes: integrityHash(value.integrity),
       packagePath: key,
-      licenseFile: licenseFile ? path.relative(ROOT, licenseFile) : null,
+      licenseFile: licenseFile ? toRepoRelative(licenseFile) : null,
+      licenseTextSource,
       licenseText,
     });
   }
@@ -140,20 +174,20 @@ export function collectGoModules() {
     if (modulePath && version) dirs.set(`${modulePath}@${version}`, dir);
   }
 
-  const goFallbackLicense = readLicenseText(path.join(ROOT, 'gohelper', 'internal', 'escape', 'LICENSE'), '');
   const modules = [];
   for (const [key, info] of required) {
     const dir = dirs.get(key) ?? '';
     const licenseFile = dir ? findLicenseFile(dir) : null;
-    const licenseText = readLicenseText(licenseFile, goFallbackLicense);
+    const licenseText = readLicenseText(licenseFile, '');
     const detected = detectLicenseFromText(licenseText);
     modules.push({
       path: info.path,
       version: info.version,
-      license: detected === 'UNKNOWN' && /^golang\.org\/x\//.test(info.path) ? 'BSD-3-Clause' : detected,
+      license: detected,
       purl: golangPurl(info.path, info.version),
       bomRef: golangPurl(info.path, info.version),
-      licenseFile: licenseFile ? path.relative(ROOT, licenseFile) : null,
+      licenseFile: licenseFile ? toRepoRelative(licenseFile) : null,
+      licenseTextSource: licenseFile ? 'source-file' : 'missing',
       licenseText,
     });
   }
@@ -171,6 +205,7 @@ export function collectProjectPackages(version) {
       purl: npmPurl('@gohtml/language-server', version),
       bomRef: npmPurl('@gohtml/language-server', version),
       licenseFile: 'LICENSE',
+      licenseTextSource: 'override',
       licenseText: rootLicense,
     },
     ...TARGETS.map((target) => {
@@ -182,6 +217,7 @@ export function collectProjectPackages(version) {
         purl: npmPurl(name, version),
         bomRef: npmPurl(name, version),
         licenseFile: 'LICENSE',
+        licenseTextSource: 'override',
         licenseText: rootLicense,
       };
     }),
@@ -199,8 +235,9 @@ export function collectEscapeFork() {
     license: 'BSD-3-Clause',
     purl: golangPurl('stdlib-derived/html-template-escaping-fork', 'go1.25-1.27'),
     bomRef: golangPurl('stdlib-derived/html-template-escaping-fork', 'go1.25-1.27'),
-    licenseFile: path.relative(ROOT, licenseFile),
-    noticeFile: path.relative(ROOT, noticeFile),
+    licenseTextSource: 'source-file',
+    licenseFile: toRepoRelative(licenseFile),
+    noticeFile: toRepoRelative(noticeFile),
     licenseText: normalizeText(fs.readFileSync(licenseFile, 'utf8')),
     noticeText: normalizeText(fs.readFileSync(noticeFile, 'utf8')),
   };
@@ -224,6 +261,9 @@ export function checkLicenseInventory(inventory) {
     }
     if (!item.licenseText || !item.licenseText.trim()) {
       errors.push(`${label}: missing license text/attribution`);
+    }
+    if (item.licenseTextSource === 'missing' || item.licenseTextSource === 'placeholder') {
+      errors.push(`${label}: missing resolved license source (${String(item.licenseTextSource ?? 'unknown')})`);
     }
   };
   for (const pkg of inventory.projectPackages) check(`project ${pkg.name}@${pkg.version}`, pkg);

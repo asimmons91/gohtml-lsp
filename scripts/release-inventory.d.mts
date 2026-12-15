@@ -5,6 +5,7 @@ export interface InventoryPackage {
   purl: string;
   bomRef: string;
   licenseFile: string | null;
+  licenseTextSource?: string;
   licenseText: string;
   externalReferences?: { type: string; url: string }[];
   hashes?: { alg: string; content: string }[];
@@ -17,6 +18,7 @@ export interface InventoryGoModule {
   purl: string;
   bomRef: string;
   licenseFile: string | null;
+  licenseTextSource?: string;
   licenseText: string;
 }
 
@@ -28,6 +30,7 @@ export interface InventoryEscapeFork {
   bomRef: string;
   licenseFile: string;
   noticeFile: string;
+  licenseTextSource?: string;
   licenseText: string;
   noticeText: string;
 }

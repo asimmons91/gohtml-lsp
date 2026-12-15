@@ -64,3 +64,4 @@ export function verifyChecksumManifest(
 export function validateServerPackage(manifest: any, version: string, files?: string[]): string[];
 export function validateHelperPackage(manifest: any, target: ReleaseTarget, version: string, files?: string[]): string[];
 export function normalizeNewlines(value: string): string;
+export function toRepoRelative(file: string): string;

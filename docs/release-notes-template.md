@@ -10,24 +10,29 @@ V1 release-hardening release of gohtml-lsp `{{VERSION}}` for Go `html/template` 
 
 ## Breaking changes and migration
 
-- V1 is installed from GitHub Releases tarballs rather than public npm packages; update scripts/docs that assumed a published `@gohtml/*` npm package.
+- Phase 1/2 local preview installs used `npm run pack:preview` and a single host-specific `dist/gohtml-language-server-0.1.0.tgz` tarball. V1 is installed from GitHub Releases as the platform-neutral server tarball plus the matching helper tarball at version `{{VERSION}}`; `pack:preview` remains a repository-development helper only.
+- Update scripts/docs that assumed a public `@gohtml/*` npm package; V1 has no public npm publication for those packages.
 - Mason registry packages and an upstream nvim-lspconfig entry are not provided for V1; use the manual Neovim setup in `packages/language-server/README.md`.
-- The package version is `{{VERSION}}` (up from `0.1.0` local preview packages); the `.gohtml-lsp.json` config schema, precedence, `.html` opt-in, opt-in formatting, and diagnostics defaults are unchanged.
+- The `.gohtml-lsp.json` config schema, precedence, `.html` opt-in, opt-in formatting, and diagnostics defaults from Phase 1/2 are unchanged.
 - Keep `gopls` on `.go` files only and exclude template filetypes from gopls as documented.
 
 ## Installation
 
-Download the server tarball and the helper tarball matching your platform/architecture from the release assets below, plus `SHA256SUMS`.
+Download the server tarball and the helper tarball matching your platform/architecture from the release assets below, plus `SHA256SUMS`. The example below uses `linux-x64`; replace `linux-x64` with your target asset from the table in `docs/compatibility.md`.
 
 ```bash
 curl -LO https://github.com/{{REPOSITORY}}/releases/download/{{TAG}}/gohtml-language-server-{{VERSION}}.tgz
-curl -LO https://github.com/{{REPOSITORY}}/releases/download/{{TAG}}/gohtml-helper-<platform>-<arch>-{{VERSION}}.tgz
+curl -LO https://github.com/{{REPOSITORY}}/releases/download/{{TAG}}/gohtml-helper-linux-x64-{{VERSION}}.tgz
 curl -LO https://github.com/{{REPOSITORY}}/releases/download/{{TAG}}/SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
-npm install --no-save ./gohtml-language-server-{{VERSION}}.tgz ./gohtml-helper-<platform>-<arch>-{{VERSION}}.tgz
+gh attestation verify gohtml-language-server-{{VERSION}}.tgz --repo {{REPOSITORY}}
+gh attestation verify gohtml-helper-linux-x64-{{VERSION}}.tgz --repo {{REPOSITORY}}
+npm install --no-save ./gohtml-language-server-{{VERSION}}.tgz ./gohtml-helper-linux-x64-{{VERSION}}.tgz
 ```
 
-Then configure Neovim manually using `packages/nvim` and `require('gohtml').setup({...})`; see `packages/language-server/README.md` for the full Neovim, `go install` fallback, and `:checkhealth gohtml_lsp` instructions.
+On macOS use `shasum -a 256 -c SHA256SUMS` (or `shasum -a 256 <files>` for selected assets); on Windows use PowerShell `Get-FileHash <file> -Algorithm SHA256` and compare against `SHA256SUMS`. Verify checksums and attestations before running `npm install`.
+
+Then configure Neovim manually using `packages/nvim` and `require('gohtml').setup({...})`; see `packages/language-server/README.md` for the full Neovim, `go -C gohelper install ./cmd/gohtml-go-helper` fallback, and `:checkhealth gohtml_lsp` instructions.
 
 ### Release assets
 
@@ -46,16 +51,17 @@ Then configure Neovim manually using `packages/nvim` and `require('gohtml').setu
 
 ## Integrity and provenance
 
-Verify every release asset against `SHA256SUMS`:
+Verify downloaded assets against `SHA256SUMS` (use `--ignore-missing` when only selected assets were downloaded):
 
 ```bash
-sha256sum -c SHA256SUMS
+sha256sum -c SHA256SUMS --ignore-missing
 ```
 
-Where GitHub artifact attestations are available, verify a downloaded asset with:
+Where GitHub artifact attestations are available, verify each downloaded tarball with:
 
 ```bash
-gh attestation verify <asset-file> --repo {{REPOSITORY}}
+gh attestation verify gohtml-language-server-{{VERSION}}.tgz --repo {{REPOSITORY}}
+gh attestation verify gohtml-helper-linux-x64-{{VERSION}}.tgz --repo {{REPOSITORY}}
 ```
 
 ## License, SBOM, and notices

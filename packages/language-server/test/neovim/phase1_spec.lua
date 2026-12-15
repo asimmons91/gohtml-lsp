@@ -443,7 +443,11 @@ local function main()
 
   local old_path = vim.env.PATH
   vim.env.PATH = '/nonexistent-gohtml-path'
-  local no_node = health.run({ root_dir = html_project_dir, helper_path = helper_bin })
+  local no_node = health.run({
+    root_dir = html_project_dir,
+    helper_path = helper_bin,
+    cmd = { 'node', server_entry, '--stdio' },
+  })
   vim.env.PATH = old_path
   assert_true(find_item(no_node, 'warn', 'node was not found') ~= nil, 'health: missing node not reported as WARN: ' .. vim.inspect(no_node))
   assert_true(find_item(no_node, 'warn', 'go was not found') ~= nil, 'health: missing go not reported as WARN: ' .. vim.inspect(no_node))

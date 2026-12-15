@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_call:
+    inputs:
+      ref:
+        description: Commit SHA/ref to check out (pinned by release workflow)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -23,6 +28,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -42,6 +49,7 @@ jobs:
       - run: npm run test:pack
       - run: npm run check:licenses
       - run: npm run check:notices
+      - run: npm run check:security
 
   node-compat:
     strategy:
@@ -52,6 +60,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
@@ -75,6 +85,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ matrix.go }}
@@ -89,6 +101,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: '26.13.1'
@@ -108,6 +122,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: '26.13.1'
@@ -116,6 +132,25 @@ jobs:
           go-version: '1.27.4'
       - run: node scripts/build-platform-packages.mjs --all
       - run: node scripts/verify-platform-builds.mjs
+
+  corpus-perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.1'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+      - run: npm ci
+      - run: npm run build
+      - run: npm run corpus:fetch
+      - run: npm run corpus:scan
+      - run: npm run perf:measure
 
   clean-install:
     name: clean-install (${{ matrix.label }})
@@ -139,6 +174,8 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -148,10 +185,23 @@ jobs:
         with:
           go-version: '1.27.4'
 
-      - uses: rhysd/action-setup-vim@v1
+      - name: Setup Neovim (Linux/macOS/Windows x64)
+        if: matrix.label != 'win32-arm64'
+        uses: rhysd/action-setup-vim@v1
         with:
           neovim: true
           version: v0.13.0
+
+      - name: Setup Neovim (Windows arm64 native)
+        if: matrix.label == 'win32-arm64'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-win-arm64.zip" -OutFile "$env:RUNNER_TEMP\nvim.zip"
+          Expand-Archive "$env:RUNNER_TEMP\nvim.zip" -DestinationPath "$env:RUNNER_TEMP\nvim" -Force
+          $nvim = Get-ChildItem "$env:RUNNER_TEMP\nvim" -Recurse -Filter nvim.exe | Select-Object -First 1
+          if (-not $nvim) { throw "nvim.exe not found in arm64 archive" }
+          $nvim.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & $nvim.FullName --version | Select-Object -First 1
 
       - name: Verify runner matches matrix target
         env:

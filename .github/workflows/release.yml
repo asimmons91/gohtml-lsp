@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   validate:
     runs-on: ubuntu-latest
@@ -15,6 +19,7 @@ jobs:
       version: ${{ steps.tag.outputs.version }}
       prerelease: ${{ steps.tag.outputs.prerelease }}
       tag: ${{ steps.tag.outputs.tag }}
+      sha: ${{ steps.tag.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,7 +29,7 @@ jobs:
         with:
           node-version: '26.13.1'
 
-      - name: Validate tag, manifests, and main ancestry
+      - name: Validate tag, manifests, main ancestry, and RC gate
         id: tag
         env:
           TAG: ${{ github.ref_name }}
@@ -32,30 +37,51 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --no-tags origin main
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          git merge-base --is-ancestor HEAD origin/main
+          SHA=$(git rev-parse 'HEAD^{commit}')
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          node scripts/verify-release-tag.mjs "$TAG"
+          if gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' | grep -Fxq "$TAG"; then
             echo "GitHub Release already exists for $TAG; refusing to overwrite" >&2
             exit 1
           fi
-          node scripts/verify-release-tag.mjs "$TAG"
+          if [[ "$TAG" != *-rc.* ]]; then
+            base="${TAG#v}"
+            found=0
+            while IFS= read -r rctag; do
+              if [[ "$rctag" == "v${base}-rc."* ]]; then
+                num="${rctag##*-rc.}"
+                if [[ "$num" =~ ^[0-9]+$ ]]; then
+                  found=1
+                  break
+                fi
+              fi
+            done < <(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[] | select(.prerelease) | .tag_name')
+            if [ "$found" != "1" ]; then
+              echo "final release requires a published v${base}-rc.N prerelease" >&2
+              exit 1
+            fi
+          fi
 
   ci:
     needs: validate
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.validate.outputs.sha }}
 
-  publish:
+  build:
     needs: [validate, ci]
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.validate.outputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -69,6 +95,55 @@ jobs:
       - run: npm run pack:release
       - run: ./node_modules/.bin/tsx scripts/verify-release.ts --skip-neovim
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-assets
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: [validate, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.1'
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-assets
+          path: dist
+
+      - name: Revalidate tag/manifests and artifact checksums
+        env:
+          TAG: ${{ needs.validate.outputs.tag }}
+          SHA: ${{ needs.validate.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node scripts/verify-release-tag.mjs "$TAG"
+          git fetch --force --no-tags origin "refs/tags/$TAG:refs/tags/$TAG"
+          remote_sha=$(git rev-parse "${TAG}^{commit}")
+          if [ "$remote_sha" != "$SHA" ]; then
+            echo "tag $TAG moved from validated commit $SHA to $remote_sha" >&2
+            exit 1
+          fi
+          (cd dist && sha256sum -c SHA256SUMS)
+          if gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' | grep -Fxq "$TAG"; then
+            echo "GitHub Release already exists for $TAG; refusing to overwrite" >&2
+            exit 1
+          fi
+
       - name: Attest release asset provenance
         uses: actions/attest@v4
         with:
@@ -78,7 +153,7 @@ jobs:
             dist/THIRD_PARTY_NOTICES.md
             dist/SHA256SUMS
 
-      - name: Publish GitHub Release
+      - name: Publish GitHub Release atomically
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.validate.outputs.tag }}
@@ -86,20 +161,35 @@ jobs:
         run: |
           set -euo pipefail
           assets=(dist/*.tgz dist/*.cdx.json dist/THIRD_PARTY_NOTICES.md dist/SHA256SUMS)
+          PUBLISHED=0
+          cleanup() {
+            if [ "$PUBLISHED" != "1" ]; then
+              gh release delete "$TAG" --yes >/dev/null 2>&1 || true
+            fi
+          }
+          trap cleanup EXIT
+          gh release create "$TAG" --draft --verify-tag --title "gohtml-lsp $TAG" --notes-file dist/RELEASE_NOTES.md
+          gh release upload "$TAG" "${assets[@]}"
           if [ "$PRERELEASE" = "true" ]; then
-            gh release create "$TAG" "${assets[@]}" --verify-tag --title "gohtml-lsp $TAG" --notes-file dist/RELEASE_NOTES.md --prerelease
+            gh release edit "$TAG" --draft=false --prerelease
           else
-            gh release create "$TAG" "${assets[@]}" --verify-tag --title "gohtml-lsp $TAG" --notes-file dist/RELEASE_NOTES.md
+            gh release edit "$TAG" --draft=false
           fi
-          gh release view "$TAG" --json isPrerelease,assets,url
+          PUBLISHED=1
 
-      - name: Verify published release assets
+      - name: Verify published release assets, checksums, and attestations
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.validate.outputs.tag }}
           VERSION: ${{ needs.validate.outputs.version }}
         run: |
           set -euo pipefail
+          rm -rf published-assets
+          gh release download "$TAG" --dir published-assets --pattern '*'
+          (cd published-assets && sha256sum -c SHA256SUMS)
+          for asset in published-assets/*; do
+            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY"
+          done
           node - "$TAG" "$VERSION" <<'NODE'
           const { execFileSync } = require('node:child_process');
           const tag = process.argv[2];

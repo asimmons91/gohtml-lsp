@@ -87,8 +87,38 @@ local function validate_delimiters(value, label)
   return nil
 end
 
-local function find_platform_helper(cmd)
-  local exe = vim.fn.has('win32') == 1 and 'gohtml-go-helper.exe' or 'gohtml-go-helper'
+local function is_js_entry(value)
+  return type(value) == 'string' and (value:match('%.js$') or value:match('%.mjs$') or value:match('%.cjs$')) ~= nil
+end
+
+local function find_server_js_entry(cmd)
+  if not cmd or #cmd == 0 then return nil end
+  for _, arg in ipairs(cmd) do
+    if is_js_entry(arg) then return arg end
+  end
+  local first = tostring(cmd[1] or '')
+  if is_js_entry(first) then return first end
+  local resolved = vim.fn.exepath(first)
+  if resolved ~= '' then
+    local real = (vim.uv and vim.uv.fs_realpath and vim.uv.fs_realpath(resolved)) or vim.fn.resolve(resolved)
+    if is_js_entry(real) then return real end
+  end
+  return nil
+end
+
+local function node_command(cmd)
+  local first = tostring((cmd and cmd[1]) or '')
+  local base = (first:match('([^/\\]+)$') or first):lower()
+  if base == 'node' or base == 'node.exe' or base:match('^node%d') then return first end
+  return 'node'
+end
+
+local function platform_label(cmd)
+  local node = node_command(cmd)
+  if vim.fn.executable(node) == 1 then
+    local out = vim.trim(vim.fn.system({ node, '-p', 'process.platform + "-" + process.arch' }))
+    if out:match('^[%w_]+%-[%w_]+$') then return out end
+  end
   local uname = (vim.uv and vim.uv.os_uname and vim.uv.os_uname()) or {}
   local sysname = tostring(uname.sysname or ''):lower()
   local arch = 'linux'
@@ -100,13 +130,38 @@ local function find_platform_helper(cmd)
   local machine = tostring(uname.machine or ''):lower()
   local cpu = 'x64'
   if machine:find('aarch64') or machine:find('arm64') then cpu = 'arm64' end
-  local label = arch .. '-' .. cpu
+  return arch .. '-' .. cpu
+end
+
+local function find_platform_helper(cmd)
+  local label = platform_label(cmd)
+  local exe = label:match('^win32%-') and 'gohtml-go-helper.exe' or 'gohtml-go-helper'
+  local starts = {}
+  local entry = find_server_js_entry(cmd)
+  if entry then
+    table.insert(starts, vim.fs.dirname(vim.fn.fnamemodify(entry, ':p')))
+  end
+  local first = tostring((cmd and cmd[1]) or '')
+  local exe_path = first ~= '' and vim.fn.exepath(first) or ''
+  if exe_path ~= '' then
+    table.insert(starts, vim.fs.dirname(exe_path))
+  end
+  table.insert(starts, vim.fn.getcwd())
   local candidates = {}
-  if #cmd >= 2 and cmd[2] and cmd[2]:find('%.js$') then
-    local dir = vim.fs.dirname(vim.fn.fnamemodify(cmd[2], ':p'))
-    for _ = 1, 6 do
-      table.insert(candidates, dir .. '/bin/' .. label .. '/' .. exe)
-      table.insert(candidates, dir .. '/node_modules/@gohtml/helper-' .. label .. '/bin/' .. exe)
+  local seen = {}
+  for _, start in ipairs(starts) do
+    local dir = start
+    for _ = 1, 7 do
+      local bin_candidate = dir .. '/bin/' .. label .. '/' .. exe
+      local optional_candidate = dir .. '/node_modules/@gohtml/helper-' .. label .. '/bin/' .. exe
+      if not seen[bin_candidate] then
+        seen[bin_candidate] = true
+        table.insert(candidates, bin_candidate)
+      end
+      if not seen[optional_candidate] then
+        seen[optional_candidate] = true
+        table.insert(candidates, optional_candidate)
+      end
       local parent = vim.fs.dirname(dir)
       if parent == dir then break end
       dir = parent
@@ -124,9 +179,10 @@ local function find_typescript_sdk(opts, cmd)
   local cwd = vim.fn.getcwd()
   table.insert(candidates, cwd .. '/node_modules/typescript/lib/typescript.js')
   -- Search upward from a JS server entry (e.g. packages/language-server/dist/cli.js).
-  if #cmd >= 2 and cmd[2] and (cmd[2]:find('%.js$')) then
-    local dir = vim.fs.dirname(vim.fn.fnamemodify(cmd[2], ':p'))
-    for _ = 1, 5 do
+  local entry = find_server_js_entry(cmd)
+  if entry then
+    local dir = vim.fs.dirname(vim.fn.fnamemodify(entry, ':p'))
+    for _ = 1, 6 do
       table.insert(candidates, dir .. '/node_modules/typescript/lib/typescript.js')
       local parent = vim.fs.dirname(dir)
       if parent == dir then break end
@@ -168,13 +224,24 @@ function M.run(overrides)
     add('error', 'Server command not found: ' .. tostring(cmd[1]), 'Install @gohtml/language-server or set GOHTML_LSP_SERVER / cmd')
   end
 
+  -- Project config is read early so helper.path selection matches the server.
+  local bufnr = vim.api.nvim_get_current_buf()
+  local markers = opts.root_markers or { 'go.mod', '.gohtml-lsp.json', '.git' }
+  local root = opts.root_dir or vim.fs.root(bufnr, markers) or vim.fn.getcwd()
+  local config_file = root .. '/.gohtml-lsp.json'
+  local decoded, config_read_err = nil, nil
+  if vim.fn.filereadable(config_file) == 1 then
+    decoded, config_read_err = read_json(config_file)
+  end
+
   -- Node runtime
-  if vim.fn.executable('node') == 1 then
-    local ver = vim.trim(vim.fn.system({ 'node', '--version' }))
+  local node_bin = node_command(cmd)
+  if vim.fn.executable(node_bin) == 1 then
+    local ver = vim.trim(vim.fn.system({ node_bin, '--version' }))
     local node_item = M._version_item('node', ver)
     add(node_item.level, node_item.msg, node_item.detail)
   else
-    add('warn', 'node was not found on PATH', 'The Node-based editor server needs Node 26 LTS (>=26.13.1) at runtime')
+    add('warn', 'node was not found on PATH', 'The Node-based editor server needs Node 26 LTS (>=26.13.1) at runtime; configured node: ' .. tostring(node_bin))
   end
 
   -- Go toolchain (needed by the helper's go/packages analysis)
@@ -201,13 +268,20 @@ function M.run(overrides)
     add('warn', 'No packaged/optional platform helper found near the server', 'Using configured helper_path/env/PATH or go install fallback')
   end
 
-  -- Helper binary + initialize handshake
-  local helper = opts.helper_path
+  -- Helper binary + initialize handshake. Match the server order:
+  -- project config helper.path > GOHTML_HELPER_BIN/plugin helper_path > packaged helper > PATH.
+  local helper = nil
+  if type(decoded) == 'table' and type(decoded.helper) == 'table' and type(decoded.helper.path) == 'string' and decoded.helper.path ~= '' then
+    local configured = decoded.helper.path
+    local absolute = configured:match('^/') or configured:match('^%a:[/\\]') or configured:match('^\\\\')
+    helper = absolute and configured or (root .. '/' .. configured)
+  end
+  if not helper or helper == '' then helper = opts.helper_path end
   if not helper or helper == '' then helper = vim.env.GOHTML_HELPER_BIN end
+  if not helper or helper == '' then helper = platform_helper end
   if not helper or helper == '' then helper = vim.fn.exepath('gohtml-go-helper') end
-  if (not helper or helper == '') and platform_helper then helper = platform_helper end
   if not helper or helper == '' then
-    add('warn', 'Go helper not found via helper_path, GOHTML_HELPER_BIN, or PATH', 'The server may locate its packaged helper; otherwise Go semantic features degrade')
+    add('warn', 'Go helper not found via helper.path, GOHTML_HELPER_BIN, packaged helper, or PATH', 'Go semantic features degrade until a helper is available')
   elseif not executable_ok(helper) then
     add('error', 'Configured Go helper is not executable: ' .. helper)
   else
@@ -235,12 +309,7 @@ function M.run(overrides)
   end
 
   -- Project config and tsconfig
-  local bufnr = vim.api.nvim_get_current_buf()
-  local markers = opts.root_markers or { 'go.mod', '.gohtml-lsp.json', '.git' }
-  local root = opts.root_dir or vim.fs.root(bufnr, markers) or vim.fn.getcwd()
-  local config_file = root .. '/.gohtml-lsp.json'
   if vim.fn.filereadable(config_file) == 1 then
-    local decoded, err = read_json(config_file)
     if decoded then
       local config_error = nil
       if decoded.delimiters ~= nil then
@@ -280,7 +349,7 @@ function M.run(overrides)
         add('ok', 'Project config valid: ' .. config_file)
       end
     else
-      add('error', 'Project config is invalid: ' .. config_file, tostring(err))
+      add('error', 'Project config is invalid: ' .. config_file, tostring(config_read_err))
     end
   else
     add('ok', 'No .gohtml-lsp.json in project root (defaults in use)')

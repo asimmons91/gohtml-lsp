@@ -5,7 +5,7 @@
   "description": "Go html/template language server built on Volar and a native Go helper",
   "license": "MIT",
   "engines": {
-    "node": ">=26.13.1"
+    "node": ">=26.13.1 <27"
   },
   "bin": {
     "gohtml-lsp": "./dist/cli.js"

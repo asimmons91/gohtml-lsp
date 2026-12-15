@@ -116,21 +116,31 @@ export function validateSbom(sbom, version, inventory = collectReleaseInventory(
     const licenses = Array.isArray(component.licenses) ? component.licenses : [];
     if (licenses.length === 0) errors.push(`SBOM component ${key} missing license`);
   }
-  for (const pkg of [...inventory.projectPackages, ...inventory.npmPackages]) {
-    const key = `${pkg.name}@${pkg.version}`;
-    if (!byName.has(key)) errors.push(`SBOM missing npm package ${key}`);
+  const expectedKeys = [
+    ...inventory.projectPackages.map((pkg) => `${pkg.name}@${pkg.version}`),
+    ...inventory.npmPackages.map((pkg) => `${pkg.name}@${pkg.version}`),
+    ...inventory.goModules.map((mod) => `${mod.path}@${mod.version}`),
+    `${inventory.escapeFork.name}@${inventory.escapeFork.version}`,
+  ];
+  const expectedKeySet = new Set(expectedKeys);
+  for (const key of expectedKeySet) {
+    if (!byName.has(key)) errors.push(`SBOM missing component ${key}`);
   }
-  for (const mod of inventory.goModules) {
-    const key = `${mod.path}@${mod.version}`;
-    if (!byName.has(key)) errors.push(`SBOM missing Go module ${key}`);
+  for (const key of byName.keys()) {
+    if (!expectedKeySet.has(key)) errors.push(`SBOM contains unexpected component ${key}`);
   }
-  const forkKey = `${inventory.escapeFork.name}@${inventory.escapeFork.version}`;
-  if (!byName.has(forkKey)) errors.push(`SBOM missing escaping fork component ${forkKey}`);
   const refs = new Set(components.map((component) => component['bom-ref']));
+  if (refs.size !== components.length) errors.push('SBOM component bom-ref values are not unique');
   const rootDep = Array.isArray(sbom.dependencies) ? sbom.dependencies.find((dep) => dep.ref === sbom.metadata?.component?.['bom-ref']) : undefined;
   if (!rootDep) errors.push('SBOM missing root dependency entry');
-  for (const ref of rootDep?.dependsOn ?? []) {
+  const dependsOn = Array.isArray(rootDep?.dependsOn) ? rootDep.dependsOn : [];
+  const dependsOnSet = new Set(dependsOn);
+  if (dependsOn.length !== dependsOnSet.size) errors.push('SBOM root dependency list contains duplicates');
+  for (const ref of dependsOnSet) {
     if (!refs.has(ref)) errors.push(`SBOM dependency references unknown bom-ref ${ref}`);
+  }
+  for (const ref of refs) {
+    if (!dependsOnSet.has(ref)) errors.push(`SBOM root dependency list missing component bom-ref ${ref}`);
   }
   return errors;
 }
