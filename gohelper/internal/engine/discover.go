@@ -242,7 +242,7 @@ func scanCandidateDirs(ctx context.Context, root string, cfg WorkspaceConfig) ([
 				continue
 			}
 			if importPath == "html/template" || importPath == "text/template" || adapters.IsFrameworkImport(importPath) {
-				dir := filepath.Dir(relSlash)
+				dir := path.Dir(relSlash)
 				if dir == "" {
 					dir = "."
 				}

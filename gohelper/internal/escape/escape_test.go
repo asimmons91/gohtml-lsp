@@ -3,6 +3,7 @@ package escape
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -124,11 +125,13 @@ func TestDiagnosticsUseOverridingDefinitionFile(t *testing.T) {
 	}
 	diags := Analyze(files, Delimiters{Left: "{{", Right: "}}"}, []string{"a.gotmpl", "b.gotmpl"})
 	found := false
+	bFile := filepath.Clean("/tmp/b.gotmpl")
+	aFile := filepath.Clean("/tmp/a.gotmpl")
 	for _, d := range diags {
-		if d.File == "/tmp/b.gotmpl" && d.ErrorCode == ErrEndContext {
+		if d.File == bFile && d.ErrorCode == ErrEndContext {
 			found = true
 		}
-		if d.File == "/tmp/a.gotmpl" && d.ErrorCode == ErrEndContext {
+		if d.File == aFile && d.ErrorCode == ErrEndContext {
 			t.Fatalf("overriding definition diagnostic attributed to a.gotmpl: %+v", d)
 		}
 	}

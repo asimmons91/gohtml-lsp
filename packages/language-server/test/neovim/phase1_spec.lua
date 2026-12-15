@@ -107,7 +107,7 @@ local function locate(bufnr, needle, extra, last)
 end
 
 local function buf_uri(bufnr)
-  if vim.uri and vim.uri.from_buf then return buf_uri(bufnr) end
+  if vim.uri and vim.uri.from_buf then return vim.uri.from_buf(bufnr) end
   return vim.uri_from_bufnr(bufnr)
 end
 
