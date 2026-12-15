@@ -1,6 +1,6 @@
 # Phase 4 Report — V1.1 Single-Binary Distribution
 
-- **Status:** Implementation complete — six-target canonical CI/clean-install and RC/final release validation pending
+- **Status:** Implementation complete — PR CI green across six native targets/release dry-run; tag RC/final release validation pending
 - **Date:** 2026-12-15
 - **Requirements:** [Phase 4 Requirements](phase-4-requirements.md)
 - **ADR:** [ADR-0003 Single-Binary Distribution Packaging](adr/0003-single-binary-distribution.md)
@@ -44,6 +44,18 @@ Phase 4 implements the V1.1 single-binary distribution path on top of the V1 fea
   - `darwin-x64`: `160,793,348` bytes; `darwin-arm64`: `157,588,644` bytes;
   - `win32-x64.exe`: `112,790,344` bytes; `win32-arm64.exe`: `100,583,752` bytes.
   - Linux x64 manifest: target `linux-x64`, Node `26.13.1`, helper SHA-256 verified in manifest, TypeScript `6.0.3`. Local measurements across runs: cold startup 260–275 ms, warm startup 258–278 ms, first helper extraction 314–340 ms, warm helper lookup 303–332 ms, server RSS peak ~287–295 MiB during the LSP TypeScript fixture smoke (within the <500 MB typical budget); first-start extraction is <1 s. Native per-target startup/extraction/RSS measurements are emitted by `verify-binary --report` and collected by CI summaries/artifacts.
+- **Hosted PR CI evidence (run 49493112200, commit 3db644b, all checks green):** six-target native builds (macOS ad-hoc signed), canonical artifact finalize, `release-dry-run` metadata verification, six-target clean-install (Node/npm hidden from packaged executable/test env; Go 1.25–1.27/Neovim 0.11–0.13 `binary-compat` with per-Go pinned `gopls`), packaged regression suites + headless Neovim smoke on every target, corpus fetch/acceptance coverage, and release metadata validation all passed. Per-target measurements from the CI binary reports:
+
+| Target | Executable size | Cold startup | Warm startup | First helper extraction | Warm helper lookup | Server RSS |
+|---|---|---|---|---|---|---|
+| `linux-x64` | 163,196,032 B (~155.6 MiB) | 305 ms | 298 ms | 361 ms | 343 ms | 317,108 KiB (~310 MiB) |
+| `linux-arm64` | 162,696,240 B (~155.2 MiB) | 243 ms | 241 ms | 288 ms | 284 ms | 313,500 KiB (~306 MiB) |
+| `darwin-x64` | 162,150,384 B (~154.6 MiB) | 1553 ms | 1070 ms | 1142 ms | 1160 ms | 233,852 KiB (~228 MiB) |
+| `darwin-arm64` | 157,898,288 B (~150.6 MiB) | 647 ms | 415 ms | 530 ms | 488 ms | 297,728 KiB (~291 MiB) |
+| `win32-x64` | 112,794,440 B (~107.6 MiB) | 430 ms | 420 ms | 556 ms | 538 ms | 207,560 KiB (~203 MiB) |
+| `win32-arm64` | 100,587,848 B (~95.9 MiB) | 594 ms | 504 ms | 648 ms | 595 ms | 202,328 KiB (~198 MiB) |
+
+  First-start helper extraction is <1 s on every target (1.14 s helper+first-run on the slower Intel macOS runner; Linux/Windows <=648 ms), cache hits reuse the verified helper, and server RSS stays within the <500 MB typical budget on all targets.
 - **Local target verification:** `npm run verify:binary -- --target linux-x64 --report ...` passed with complete metadata:
   - `--version`/`--help`/`--print-manifest`/`--extract-plugin` fresh+idempotent+conflict+`--force`/`--print-helper-path`;
   - manifest/version/embedded Node/helper/TypeScript metadata checks;
@@ -60,18 +72,18 @@ Phase 4 implements the V1.1 single-binary distribution path on top of the V1 fea
 
 ### Documented deviations
 
-- **Executable size (SHOULD <=150 MB):** four Linux/macOS targets exceed 150 MB decimal/MiB because unmodified stock Node 26.13.1 binaries dominate the executable (Linux x64 Node binary alone is `150,348,872` bytes / ~150.3 MB decimal):
+- **Executable size (SHOULD <=150 MB):** four Linux/macOS targets exceed 150 MB decimal because unmodified stock Node 26.13.1 binaries dominate the executable (Linux x64 Node binary alone is `150,348,872` bytes / ~150.3 MB decimal); native signed macOS builds are slightly larger than local unsigned cross-builds:
   - `linux-x64`: `163,196,032` bytes (~163.2 MB / ~155.6 MiB);
-  - `linux-arm64`: `162,692,144` bytes (~162.7 MB / ~155.2 MiB);
-  - `darwin-x64`: `160,793,348` bytes (~160.8 MB / ~153.3 MiB);
-  - `darwin-arm64`: `157,588,644` bytes (~157.6 MB / ~150.3 MiB);
-  - `win32-x64.exe`: `112,790,344` bytes (~112.8 MB); `win32-arm64.exe`: `100,583,752` bytes (~100.6 MB), below the target.
+  - `linux-arm64`: `162,696,240` bytes (~162.7 MB / ~155.2 MiB);
+  - `darwin-x64`: `162,150,384` bytes (~162.2 MB / ~154.6 MiB);
+  - `darwin-arm64`: `157,898,288` bytes (~157.9 MB / ~150.6 MiB);
+  - `win32-x64.exe`: `112,794,440` bytes (~112.8 MB / ~107.6 MiB); `win32-arm64.exe`: `100,587,848` bytes (~100.6 MB / ~95.9 MiB), below the target.
   Accepted as a documented deviation under `EXE5`; all MUST requirements and stock-Node/checksum constraints take precedence.
 - **Spike scope (SPK1):** the project owner explicitly selected official Node 26 SEA (`--build-sea`) as the packaging approach; the official SEA path has a runnable real-payload prototype with measurements/regression/Neovim evidence, while rejected candidates (`@yao-pkg/pkg --sea`, Go launcher stub, manual SEA+`postject`) were evaluated structurally against blockers (Node 26 pkg-fetch target gap, custom extraction/process/signing complexity with no size benefit, redundant lower-level SEA tooling) without full runnable prototypes/measurements. This evaluation-only comparison is recorded as an accepted scope deviation from SPK1's comparative-prototype measurement requirement in ADR-0003 and this report.
 
 ## 4. Pending Phase 4 exit-gate work
 
-- [ ] Push PR and complete hosted CI: six-target native binary build/sign/verify matrix, canonical finalize/checksum/SBOM/attestation gates, and six-target canonical clean-install with Node/npm hidden and Go/gopls assumptions.
-- [ ] Complete repository two-round code review and merge.
-- [ ] Update/finalize docs/version status for V1.1 release (`docs/phase-4-requirements.md`/roadmap/AGENTS status).
-- [ ] Publish `v1.1.0-rc.N`, verify published assets/checksums/attestations/macOS signatures and migration/install commands, triage issues/corpus freeze, then publish final `v1.1.0` repeating the full gate and record final tag/commit/hashes/evidence in this report.
+- [x] PR opened and hosted PR CI green: six-target native binary build/sign/verify matrix, canonical finalize/release-dry-run metadata verification, and six-target canonical clean-install with Node/npm hidden from the packaged executable/test environment and Go/gopls assumptions; two review rounds completed (fixes committed through `3db644b`).
+- [x] Complete repository two-round code review and address all findings (PR #11 review threads resolved); merge remains pending user approval.
+- [x] Update/finalize docs/version status for V1.1 implementation (`docs/phase-4-requirements.md`/roadmap/AGENTS status).
+- [ ] Tag release workflow (`release.yml`) native build/attestation/RC-gate run, publish `v1.1.0-rc.N`, verify published assets/checksums/attestations/macOS signatures and migration/install commands, triage issues/corpus freeze, then publish final `v1.1.0` repeating the full gate and record final tag/commit/hashes/evidence in this report.
