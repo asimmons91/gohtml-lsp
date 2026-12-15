@@ -32,6 +32,14 @@ const COMPLETION_KIND: Record<string, CompletionItem['kind']> = {
   template: 12 as CompletionItem['kind'],
 };
 
+function canonicalUri(uri: string): string {
+  try {
+    return URI.parse(uri).toString();
+  } catch {
+    return uri;
+  }
+}
+
 function sourceUriOf(context: Parameters<LanguageServicePlugin['create']>[0], documentUri: string): string {
   const decoded = context.decodeEmbeddedDocumentUri(URI.parse(documentUri));
   return (decoded ? decoded[0] : URI.parse(documentUri)).toString();
@@ -69,7 +77,8 @@ function localSyntaxDiagnostics(text: string, delimiters: TemplateDelimiters): D
 function toWorkspaceEdit(edits: Array<{ uri: string; range: Range; newText: string }>): WorkspaceEdit {
   const changes: Record<string, TextEdit[]> = {};
   for (const edit of edits) {
-    (changes[edit.uri] ??= []).push({ range: edit.range, newText: edit.newText });
+    const uri = canonicalUri(edit.uri);
+    (changes[uri] ??= []).push({ range: edit.range, newText: edit.newText });
   }
   return { changes };
 }
@@ -116,9 +125,13 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
     currentText: string,
   ): boolean => {
     for (const edit of edits) {
-      if (edit.uri !== sourceUri) {
+      if (canonicalUri(edit.uri) !== canonicalUri(sourceUri)) {
         // Never modify Go source files from template rename/code actions.
-        if (edit.uri.endsWith('.go')) return false;
+        try {
+          if (URI.parse(edit.uri).fsPath.toLowerCase().endsWith('.go')) return false;
+        } catch {
+          // ignore malformed URI in validation; helper only emits file URIs
+        }
         continue;
       }
       const text = currentText;
@@ -223,7 +236,7 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
             const result = await helper.definition({ uri, text, position });
             if (!result.locations.length) return undefined;
             const links: LocationLink[] = result.locations.map((loc) => ({
-              targetUri: loc.uri,
+              targetUri: canonicalUri(loc.uri),
               targetRange: loc.range,
               targetSelectionRange: loc.range,
             }));
@@ -273,7 +286,7 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
               position,
               includeDeclaration: referenceContext.includeDeclaration,
             });
-            return result.locations.map((loc) => ({ uri: loc.uri, range: loc.range }));
+            return result.locations.map((loc) => ({ uri: canonicalUri(loc.uri), range: loc.range }));
           } catch (error) {
             console.error(`[gohtml-template] references failed: ${String(error)}`);
             return undefined;
@@ -369,7 +382,7 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
             if (result.status !== 'ok') return undefined;
             return result.links.map((link) => ({
               range: link.range,
-              target: link.target,
+              target: link.target ? canonicalUri(link.target) : undefined,
               tooltip: link.tooltip,
             })) satisfies DocumentLink[];
           } catch (error) {

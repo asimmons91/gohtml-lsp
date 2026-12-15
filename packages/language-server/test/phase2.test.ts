@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { LspTestClient } from './helpers/lspClient';
+import { LspTestClient, fileUri } from './helpers/lspClient';
 import { REPO_ROOT, SERVER_PACKAGE_ROOT } from '../src/paths';
 import type { Position } from 'vscode-languageserver-protocol';
 
@@ -77,9 +77,9 @@ func main() {
     assert.ok(init.capabilities.codeActionProvider);
     assert.ok(init.capabilities.signatureHelpProvider);
     const pageFile = path.join(root, 'page.gotmpl');
-    const pageUri = pathToFileURL(pageFile).href;
+    const pageUri = fileUri(pageFile);
     const partialFile = path.join(root, 'partials.gotmpl');
-    const partialUri = pathToFileURL(partialFile).href;
+    const partialUri = fileUri(partialFile);
     client.didOpen(pageUri, 'gotmpl', pageText);
     client.didOpen(partialUri, 'gotmpl', partialsText);
 
@@ -162,7 +162,7 @@ func main() {
   try {
     await client.start(root);
     const pageFile = path.join(root, 'page.gotmpl');
-    const pageUri = pathToFileURL(pageFile).href;
+    const pageUri = fileUri(pageFile);
     client.didOpen(pageUri, 'gotmpl', pageText);
     const items = await waitFor(
       () => client.completion(pageUri, posAtNeedle(pageText, '[[.Name]]', '[[.Na'.length), 5000),
@@ -295,7 +295,7 @@ func main() {
   try {
     await client.start(root);
     const pageFile = path.join(root, 'page.gotmpl');
-    const pageUri = pathToFileURL(pageFile).href;
+    const pageUri = fileUri(pageFile);
     client.didOpen(pageUri, 'gotmpl', pageText);
     // Branch/placeholder Action inside a script must not fabricate TS errors.
     const diags = await waitFor(
@@ -345,7 +345,7 @@ test('Phase 2 code actions expose config association quick fix through LSP', asy
   try {
     await client.start(root);
     const pageFile = path.join(root, 'page.gotmpl');
-    const uri = pathToFileURL(pageFile).href;
+    const uri = fileUri(pageFile);
     client.didOpen(uri, 'gotmpl', '<p>{{.Title}}</p>');
     const actions = await waitFor(
       () => client.request<any[]>('textDocument/codeAction', {
@@ -393,7 +393,7 @@ func main() {
   try {
     await client.start(root);
     const pageFile = path.join(root, 'page.gotmpl');
-    const pageUri = pathToFileURL(pageFile).href;
+    const pageUri = fileUri(pageFile);
     const utilUri = pathToFileURL(path.join(root, 'util.ts')).href;
     client.didOpen(pageUri, 'gotmpl', pageText);
     // Wait for helper indexing and TS project readiness.

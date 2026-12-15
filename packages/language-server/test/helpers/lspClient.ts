@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { URI } from 'vscode-uri';
 import type {
   CompletionItem,
   CompletionList,
@@ -15,6 +16,36 @@ interface Pending {
   reject: (error: Error) => void;
   timer: NodeJS.Timeout;
   method: string;
+}
+
+export function normalizeUri(uri: string): string {
+  try {
+    return URI.parse(uri).toString();
+  } catch {
+    return uri;
+  }
+}
+
+export function fileUri(fsPath: string): string {
+  return normalizeUri(pathToFileURL(fsPath).href);
+}
+
+class NormalizedDiagnosticsMap extends Map<string, Diagnostic[]> {
+  constructor() {
+    super();
+  }
+
+  set(uri: string, value: Diagnostic[]): this {
+    return super.set(normalizeUri(uri), value);
+  }
+
+  get(uri: string): Diagnostic[] | undefined {
+    return super.get(normalizeUri(uri));
+  }
+
+  has(uri: string): boolean {
+    return super.has(normalizeUri(uri));
+  }
 }
 
 export interface LspClientOptions {
@@ -38,7 +69,7 @@ export class LspTestClient {
   private readonly pending = new Map<number, Pending>();
   private readonly stderrChunks: string[] = [];
   serverCapabilities: InitializeResult['capabilities'] = {};
-  diagnostics = new Map<string, Diagnostic[]>();
+  diagnostics = new NormalizedDiagnosticsMap();
   publishDiagnosticsCount = 0;
   notifications: Array<{ method: string; params: any }> = [];
 

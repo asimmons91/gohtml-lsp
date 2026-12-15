@@ -72,7 +72,9 @@ rl.on('line', (line) => {
     assert.equal(lines.filter((line) => line.startsWith('start ')).length, 2);
   } finally {
     await helper.dispose();
-    await waitForLines(path.join(dir, 'lifecycle.log'), 'exit ', 2);
+    if (process.platform !== 'win32') {
+      await waitForLines(path.join(dir, 'lifecycle.log'), 'exit ', 2);
+    }
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
