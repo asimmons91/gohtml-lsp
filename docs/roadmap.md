@@ -1,4 +1,4 @@
-# gohtml-lsp: High-Level Roadmap to V1 and V1.1
+# gohtml-lsp: High-Level Roadmap to V1–V1.2
 
 **Status:** Draft for review  
 **Date:** December 2026  
@@ -9,7 +9,7 @@
 
 ## 1. Purpose
 
-This document turns the model B+ architecture report into a phased plan for a solo side project: Phases 0–3 cover V1, and Phase 4 covers the post-V1 **V1.1 single-binary distribution**. It records the decisions already made, including the inline JavaScript/TypeScript contract accepted at Gate 0, the provisional defaults for non-blocking choices, and the gates that must be passed for V1 and V1.1.
+This document turns the model B+ architecture report into a phased plan for a solo side project: Phases 0–3 cover V1, Phase 4 covers the post-V1 **V1.1 single-binary distribution**, and Phase 5 covers the post-V1.1 **V1.2 VS Code extension** distributed from GitHub Releases. It records the decisions already made, including the inline JavaScript/TypeScript contract accepted at Gate 0, the provisional defaults for non-blocking choices, and the gates that must be passed for V1, V1.1, and V1.2.
 
 Progress is measured by working evidence at each gate, not by dates or hours. Scope is intentionally trimmed where needed so the project remains finishable.
 
@@ -22,7 +22,8 @@ Progress is measured by working evidence at each gate, not by dates or hours. Sc
 | Architecture | **Model B+.** A Node/TypeScript LSP server built Volar-style owns the template buffer, virtual HTML/CSS/TypeScript documents, source maps, routing, diagnostics, and formatting. A native Go helper owns template parsing, template sets, FuncMaps, `go/packages` + `go/types` analysis, contextual escaping, and conservative formatting. |
 | gopls relationship | **Complement, do not wrap.** gopls remains the editor's server for `.go` files only. It is not attached to template buffers and is not the template backend. The template server does not spawn or proxy gopls. |
 | Runtime and install | **Accepted B+.** V1 (Phase 3) ships npm-format server/helper tarballs on Node 26 LTS with a `go install` helper fallback; gopls is installed separately. Phase 4/V1.1 replaces the tarball install with one standalone executable per OS/arch embedding stock Node 26 LTS, the matching Go helper, and the Neovim plugin (still a Node/Volar server, not a pure-Go rewrite). End users provide Go and gopls for regular `.go` tooling. |
-| Editor contract | **One client-facing LSP server per template buffer.** Target LSP 3.17 baseline, UTF-16 positions, editor-agnostic with Neovim as the first client. Optional internal child processes stay hidden behind the server. |
+| VS Code integration | **GitHub Releases-only Phase 5/V1.2 extension.** Six per-target VSIXs bundle the canonical standalone executable; language ID `gotmpl` covers template files; `.html` opt-in uses workspace `files.associations` plus `.gohtml-lsp.json` `templateExtensions`; minimal VS Code settings plus a `.gohtml-lsp.json` JSON schema; single-root only with remote/WSL/container best-effort; no Marketplace/Open VSX, web, multi-root, or Alpine/musl. |
+| Editor contract | **One client-facing LSP server per template buffer.** Target LSP 3.17 baseline, UTF-16 positions, editor-agnostic with Neovim as the first client and VS Code added in Phase 5. Optional internal child processes stay hidden behind the server. |
 | Template semantics | **Full report baseline in V1:** template graph and cross-file definitions, FuncMaps and built-ins, dot-type inference, contextual-escaping diagnostics, and undefined template/function checks. |
 | Template discovery | **Infer from Go call sites plus config override.** Primary discovery walks `ParseFiles`, `ParseGlob`, `ParseFS`, `embed.FS`, `Execute`, and `ExecuteTemplate`; dynamic sets degrade conservatively. |
 | Support matrix | **Linux, macOS, and Windows on x64/arm64; Node 26 LTS (>=26.13.1); Neovim 0.11–0.13 (0.12+ for pull diagnostics); Go 1.25–1.27**, with supported Go versions pinned for the escaping fork. |
@@ -32,7 +33,7 @@ Progress is measured by working evidence at each gate, not by dates or hours. Sc
 
 ### 2.1 Defaults carried into V1
 
-These defaults were confirmed in Phase 1; Phase 2 changes are recorded in [Phase 2 Requirements](phase-2-requirements.md), Phase 3 release/distribution decisions in [Phase 3 Requirements](phase-3-requirements.md), and Phase 4 V1.1 single-binary decisions in [Phase 4 Requirements](phase-4-requirements.md).
+These defaults were confirmed in Phase 1; Phase 2 changes are recorded in [Phase 2 Requirements](phase-2-requirements.md), Phase 3 release/distribution decisions in [Phase 3 Requirements](phase-3-requirements.md), Phase 4 V1.1 single-binary decisions in [Phase 4 Requirements](phase-4-requirements.md), and Phase 5 V1.2 VS Code extension decisions in [Phase 5 Requirements](phase-5-requirements.md).
 
 | Area | V1 default |
 |---|---|
@@ -45,6 +46,7 @@ These defaults were confirmed in Phase 1; Phase 2 changes are recorded in [Phase
 | Framework adapters | Hugo, Gin, Echo, and Fiber adapters are in Phase 2; other framework adapters are post-V1. |
 | V1 distribution | GitHub Releases-only tarballs for the server and six platform helpers; manual Neovim setup; `go install` helper fallback. Public npm publishing, Mason registry packages, and upstream nvim-lspconfig support are deferred beyond V1. |
 | V1.1 distribution (Phase 4) | Six standalone executables (Linux/macOS/Windows x64/arm64) replacing V1 tarballs; each embeds stock Node 26 LTS runtime, matching Go helper, and `packages/nvim` plugin (`--extract-plugin <dir>`); no Node/npm install or helper download; end users assumed to have Go 1.25–1.27 + `gopls`; ad-hoc macOS signing with documented Gatekeeper/SmartScreen guidance; no public npm/Mason/nvim-lspconfig. |
+| V1.2 distribution (Phase 5) | GitHub-Releases-only VS Code extension: six per-target VSIXs (`gohtml-lsp-<version>-vscode-<target>.vsix`) bundling canonical standalone executables; `gotmpl` language and grammar; `.html` via workspace `files.associations` + project `templateExtensions`; minimal VS Code settings + `.gohtml-lsp.json` JSON schema; VS Code minimum floor + current stable policy; single-root, remote/WSL/container best-effort; no Marketplace/Open VSX/auto-update; no Node/npm or helper download. |
 
 ### 2.2 Explicit V1 cuts
 
@@ -80,11 +82,12 @@ V1 is a single editor-facing server that makes a real Go `html/template` project
 | 2. V1 feature complete | **M2 — Feature freeze** | Full V1 feature matrix, semantic analysis, escaping diagnostics, TypeScript checking at the Gate 0 boundary, hardening | All must-haves pass the corpus; performance targets hold; fuzz/differential suites pass |
 | 3. Release hardening | **M3 — V1 release** | Docs, packaging, compatibility matrix, release candidates, known limitations | Clean install on all supported platforms; no release blockers |
 | 4. Single-binary distribution | **M4 — V1.1 release** | One self-contained executable per OS/arch embedding stock Node 26 runtime, Go helper, and Neovim plugin; replace tarballs | Packaging spike/ADR; clean single-download install on all six targets with no Node/npm; helper/plugin extraction/signing/SBOM/attestations verified; no release blockers |
+| 5. VS Code extension | **M5 — V1.2 release** | GitHub-Releases-only VS Code extension with six per-target VSIXs bundling canonical executables, `gotmpl` language/grammar, minimal settings + `.gohtml-lsp.json` schema, and `.html` workspace-association opt-in | ADR-0004; six-target VSIX build/verify/clean-install; VS Code minimum/current tests; checksums/attestations/SBOM/notices; no Marketplace publication; no release blockers |
 
-Phases are sequential gates, not a schedule. Phase 0 is a bounded spike; Phase 1 begins from the conditional Gate 0 baseline with the recorded entry risks, and each later phase is expanded only after the previous gate passes. Phase 4 is the post-V1 V1.1 distribution phase; there is no committed release date.
+Phases are sequential gates, not a schedule. Phase 0 is a bounded spike; Phase 1 begins from the conditional Gate 0 baseline with the recorded entry risks, and each later phase is expanded only after the previous gate passes. Phase 4 is the post-V1 V1.1 distribution phase and Phase 5 is the post-V1.1 V1.2 VS Code extension phase; there is no committed release date.
 
 ```text
-Phase 0 ──► Gate 0 ──► Phase 1 (v0.1) ──► Phase 2 (feature complete) ──► Phase 3 (V1) ──► Phase 4 (V1.1 single binary)
+Phase 0 ──► Gate 0 ──► Phase 1 (v0.1) ──► Phase 2 (feature complete) ──► Phase 3 (V1) ──► Phase 4 (V1.1 single binary) ──► Phase 5 (V1.2 VS Code extension)
 ```
 
 ---
@@ -229,6 +232,32 @@ Phase 0 ──► Gate 0 ──► Phase 1 (v0.1) ──► Phase 2 (feature com
 - Embedded helper extraction/caching, embedded plugin, checksums/attestations, SBOM/notices (including Node runtime license), macOS ad-hoc signatures, full Phase 1–3 regression/corpus/performance, and security/license gates pass with no release-blocking bugs.
 - Documentation/migration/release notes/checklist/issue templates/report are published and consistent; no public npm/Mason/nvim-lspconfig publication is claimed.
 
+### Phase 5 — VS Code Extension (V1.2)
+
+**Objective:** add a first-party VS Code extension distributed only through GitHub Releases, using six per-target VSIXs that bundle the canonical standalone executable and preserve the locked Model B+ server/helper behavior without Node/npm installs, helper downloads, or runtime network fetches.
+
+**Detailed requirements:** [Phase 5 Requirements](phase-5-requirements.md).
+
+**Status:** Requirements drafted (2026-12-16); implementation pending the Phase 4/V1.1 release baseline. Decisions are recorded in the Phase 5 requirements and will be captured in `docs/adr/0004-vscode-extension-distribution.md` before production packaging is merged.
+
+**Phase 5 decisions:** Post-V1.1 Phase 5 delivers V1.2 (`v1.2.0-rc.N` then `v1.2.0`) with a GitHub-Releases-only VS Code extension (no Marketplace/Open VSX submission or auto-update); six target-specific VSIXs (`gohtml-lsp-<version>-vscode-<target>.vsix`) bundle the canonical matching executable byte-for-byte; language ID `gotmpl` for `.gotmpl`/`.gohtml`/`.tmpl` with TextMate grammar and language configuration; `.html` opt-in requires workspace `files.associations` mapping `*.html` to `gotmpl` plus `.html` in `.gohtml-lsp.json` `templateExtensions` (never attaches to language `html` by default); VS Code settings stay minimal (executable/helper/cache/config-path overrides and diagnostics) with `.gohtml-lsp.json` as the canonical project config and a contributed JSON schema; settings changes restart the client while project config keeps live reload; single-root workspace with remote/WSL/container best-effort and no web/virtual/multi-root/Alpine/musl/BSD/32-bit support; declare VS Code minimum floor + test current stable; end users still need Go 1.25–1.27 + `gopls`, no Node/npm/helper download, no template execution, no gopls spawn/proxy; checksums/OIDC attestations/SBOM/notices cover executables and VSIXs.
+
+**Deliverables**
+
+- `packages/vscode/` extension package (client, manifest, grammar/language configuration, `.gohtml-lsp.json` JSON schema, README) bundled with pinned dependencies.
+- `pack:vscode`/`test:vscode`/`verify:vsix` (or documented equivalents) producing and validating six target VSIXs from canonical target executables, including VSIX content, target/version/manifest, executable byte equality, permissions/bootstrap, signing, secrets, licenses, SBOM, and notices.
+- Updated release workflows for V1.2 tags building/attesting/uploading/publishing six executables + six VSIXs + `SHA256SUMS` + SBOM + notices, with draft/verified publication, duplicate guards, RC/final gate, and six-target canonical VSIX clean-install/VS Code smoke matrix at the declared VS Code minimum and current stable versions.
+- End-user documentation (`docs/vscode.md` plus README/install/configuration/usage/troubleshooting/compatibility/known-limitations/release notes/checklist/issue templates) covering manual VSIX install/upgrade/uninstall, no Marketplace, target selection, checksum/attestation verification, Go/gopls prerequisites, `.html` workflow, settings/commands/setup diagnostics, formatting opt-in, remote/web/Alpine limitations, and signing/SmartScreen caveats.
+- `docs/phase-5-report.md` with build/VSIX/clean-install/VS Code-version/signing/integrity/SBOM/license/corpus/performance/regression evidence and deviations; updated roadmap/AGENTS/docs status.
+
+**Exit gate (V1.2 release)**
+
+- ADR-0004 records the Phase 5 packaging/distribution decisions; all Phase 5 MUST requirements pass.
+- GitHub Release `v1.2.0` (after passing `v1.2.0-rc.N` gate) publishes six standalone executables, six target-specific VSIXs, `SHA256SUMS` covering executables/VSIXs/SBOM/notices, CycloneDX SBOM, third-party notices, and release notes; no Marketplace/Open VSX publication, tarballs/npm install path, or runtime download requirement exists.
+- Every supported target installs the canonical matching VSIX and runs the extension + bundled executable with no external Node/npm or helper package; Go 1.25–1.27 and `gopls` remain the only separately installed toolchain prerequisites for full Go tooling.
+- VS Code language/grammar/schema contributions, minimal settings, setup diagnostics/commands, `.html` workspace-association opt-in, formatting opt-in, LSP feature parity, single-root/remote best-effort/web limitations, helper cache/degradation, checksums/attestations/SBOM/notices, signing, and no-gopls-on-template behavior are verified with zero release-blocking bugs.
+- Full Phase 1–4 regression/corpus/performance/security/license gates plus Phase 5 extension/VSIX/clean-install gates pass; docs, ADR, report, roadmap, and AGENTS are published and consistent.
+
 ---
 
 ## 6. Work areas and critical path
@@ -239,12 +268,12 @@ For a solo side project these are areas of the codebase, not independent workstr
 |---|---|---|
 | **A. Editor server / Volar** | Document store, region tree, virtual codes, source maps, routing, HTML/CSS/TS services, formatting provider, LSP lifecycle, embedded runtime/path adaptation | 0 → 1 → 2 → 3 → 4 |
 | **B. Go helper** | Scanner/parser, call-site discovery and template sets, `go/packages` + `go/types`, dot types, FuncMaps, escaping fork, helper formatter | 0 → 1 → 2 |
-| **C. Neovim, packaging, CI** | Filetypes and `get_language_id`, lspconfig/Mason, npm/helper tarballs, single-binary packaging/plugin extraction/cache/signing, CI, health checks, release tooling | 0 → 1 → 2 → 3 → 4 |
-| **D. Quality and corpus** | Real-project fixtures, golden/differential/fuzz tests, headless Neovim suite, binary clean-install matrix, performance gates | 0 → 1 → 2 → 3 → 4 |
+| **C. Editor integrations, packaging, CI** | Filetypes and `get_language_id`, lspconfig/Mason, npm/helper tarballs, single-binary packaging/plugin extraction/cache/signing, VS Code extension client/VSIX packaging, CI, health checks, release tooling | 0 → 1 → 2 → 3 → 4 → 5 |
+| **D. Quality and corpus** | Real-project fixtures, golden/differential/fuzz tests, headless Neovim suite, binary clean-install matrix, VS Code extension/VSIX clean-install matrix, performance gates | 0 → 1 → 2 → 3 → 4 → 5 |
 
-**Critical path:** document graph and source maps → template graph and dot-type inference → contextual-escaping analyzer → packaging and release hardening → Phase 4 single-binary distribution. Web service integration (HTML/CSS/TypeScript) can be interleaved with helper semantics, but V1 cannot ship until the semantic path and the source-map path both pass their gates, and Phase 4/V1.1 cannot ship until the stock-Node-26 executable path preserves those gates.
+**Critical path:** document graph and source maps → template graph and dot-type inference → contextual-escaping analyzer → packaging and release hardening → Phase 4 single-binary distribution → Phase 5 VS Code extension distribution. Web service integration (HTML/CSS/TypeScript) can be interleaved with helper semantics, but V1 cannot ship until the semantic path and the source-map path both pass their gates, Phase 4/V1.1 cannot ship until the stock-Node-26 executable path preserves those gates, and Phase 5/V1.2 cannot ship until the per-target VSIX path preserves the same gates and release integrity.
 
-**Sequencing note:** source maps and the document graph come first; template graph and dot-type inference next; the escaping analyzer before feature freeze; packaging and V1 hardening next; single-binary distribution in Phase 4 after V1 ships. Areas A and B can be interleaved so that each phase ends with an end-to-end feature rather than a large integration step.
+**Sequencing note:** source maps and the document graph come first; template graph and dot-type inference next; the escaping analyzer before feature freeze; packaging and V1 hardening next; single-binary distribution in Phase 4 after V1 ships; the GitHub-Releases-only VS Code extension in Phase 5 after the V1.1 baseline. Areas A and B can be interleaved so that each phase ends with an end-to-end feature rather than a large integration step.
 
 ---
 
@@ -260,6 +289,10 @@ For a solo side project these are areas of the codebase, not independent workstr
 | Escaping fork drifts from Go releases | Phase 2 | Isolate `internal/escape`; pin supported Go versions; differential corpus in CI; BSD notices; treat new Go releases as test triggers. |
 | Install complexity (Node + helper + gopls) | Phase 1, Phase 3, and Phase 4 | V1 tarballs + `go install` fallback + manual setup + `:checkhealth`; Phase 4/V1.1 replaces tarballs with one standalone executable per target embedding stock Node 26 runtime, helper, and plugin; Go/gopls remain user-installed for `.go` tooling. |
 | Single-binary packaging/runtime extraction fails, bloats, or breaks signing | Phase 4 | Run stock-Node-26 SEA packaging spike/ADR; embed/verify helper+plugin assets; cache-extraction/permissions/concurrency tests; macOS ad-hoc signing + Gatekeeper/Windows SmartScreen docs; per-target size/startup/RSS gates and full regression clean-install matrix. |
+| VSIX embeds a native executable with platform/mode/signing constraints, causing launch failures or bloated release assets | Phase 5 | Use six per-target VSIXs bundling byte-identical canonical executables; pin `vsce`/harness/deps; verify target/version/manifest and executable hash in artifact tests; preserve or safely bootstrap/verify Unix executable modes/permissions and macOS signatures; record sizes and run six-target clean-install; document Gatekeeper/SmartScreen/remote-host target requirements. |
+| `.html` opt-in conflicts with VS Code built-in HTML language services or duplicates diagnostics | Phase 5 | Keep `.html` out of language contributions/default associations; require workspace `files.associations` `*.html` -> `gotmpl` plus project `templateExtensions` `.html`; never attach to language `html` by default; test both opt-ins and no duplicate HTML providers. |
+| Extension settings override `.gohtml-lsp.json` or settings/config layers drift | Phase 5 | Keep VS Code settings minimal (executable/helper/cache/config-path/diagnostics); do not send server config defaults via `initializationOptions`; filter extension-only keys from `workspace/configuration`; keep project file canonical and live-reloading; restart client on settings changes with tests. |
+| VSIX/SBOM/notices/license/release asset drift as extension dependencies and artifacts are added | Phase 5 | Reuse canonical executable byte-for-byte; pin lockfile/tool versions; extend release inventory/checksum/attestation/SBOM/notices/license/secret-scan validation to six VSIXs and bundled extension deps; block release on any target/asset/metadata failure. |
 | gopls remains attached to template buffers and duplicates diagnostics | Phase 1 | Document configuring gopls `filetypes` without `gotmpl`/`template`; formatter filter; health check warning. Do not clear gohtml-lsp's own `templateExtensions`. |
 | Untrusted workspace executes code | All phases | Never execute templates; pin TypeScript/tsserver; no project-local binaries by default; workspace-trust guidance. |
 
@@ -281,6 +314,7 @@ For a solo side project these are areas of the codebase, not independent workstr
 - Large-module first-completion load: **Phase 1 entry blocker**.
 - Phase 3 distribution: **GitHub Releases only for V1** using the existing `@gohtml/language-server`/`@gohtml/helper-*` names and `gohtml-lsp` CLI; manual Neovim setup only (public npm, Mason registry, and upstream nvim-lspconfig deferred); internal license audit + SBOM + checksums/provenance attestations; `v1.0.0-rc.N` candidates then `v1.0.0`.
 - Phase 4 (V1.1) distribution: **replace V1 tarballs with six standalone executables** (Linux/macOS/Windows x64/arm64) embedding stock Node 26 LTS runtime, matching Go helper, and `packages/nvim` plugin (`--extract-plugin <dir>`); packaging approach selected via stock-Node-26 SEA spike/ADR among `@yao-pkg/pkg --sea`, official Node SEA + postject, and Go launcher; helper extracted to version/hash cache with override precedence preserved; end users need no Node/npm/helper download and are assumed to have Go 1.25–1.27 + `gopls`; macOS ad-hoc signing/document warnings; checksums/OIDC attestations/SBOM/notices retained; no public npm/Mason/nvim-lspconfig.
+- Phase 5 (V1.2) distribution: **GitHub-Releases-only VS Code extension** with six per-target VSIXs bundling canonical standalone executables byte-for-byte; version lockstep `v1.2.0-rc.N` then `v1.2.0`; language ID `gotmpl` with TextMate grammar/language configuration; `.html` opt-in via workspace `files.associations` `*.html` -> `gotmpl` plus `.html` in `.gohtml-lsp.json` `templateExtensions`; minimal VS Code settings + contributed `.gohtml-lsp.json` JSON schema; client restart on settings changes and live project-config reload; single-root with remote/WSL/container best-effort, no web/virtual/multi-root/Alpine/musl/BSD/32-bit; VS Code minimum floor + current stable tested; no Marketplace/Open VSX/auto-update; Go 1.25–1.27 + `gopls` still user-installed; checksums/OIDC attestations/SBOM/notices extended to VSIXs and bundled extension dependencies.
 
 ### Phase 1 entry risks
 
@@ -294,7 +328,7 @@ For a solo side project these are areas of the codebase, not independent workstr
 
 ### Immediate next step
 
-Phase 2 is implemented as V1 feature complete; see [Phase 2 Report](phase-2-report.md) for evidence, corpus measurements, deviations, and remaining release work. Phase 3 decisions and detailed requirements are recorded in [Phase 3 Requirements](phase-3-requirements.md), and release-hardening implementation evidence is recorded in the [Phase 3 report](phase-3-report.md). Phase 4 single-binary packaging/verification/docs are implemented per [Phase 4 Requirements](phase-4-requirements.md), with evidence in the [Phase 4 report](phase-4-report.md) and [ADR-0003](adr/0003-single-binary-distribution.md). The next milestones are completing the V1/V1.1 release gates (six-target canonical CI, RC/final publication, and final report updates).
+Phase 2 is implemented as V1 feature complete; see [Phase 2 Report](phase-2-report.md) for evidence, corpus measurements, deviations, and remaining release work. Phase 3 decisions and detailed requirements are recorded in [Phase 3 Requirements](phase-3-requirements.md), and release-hardening implementation evidence is recorded in the [Phase 3 report](phase-3-report.md). Phase 4 single-binary packaging/verification/docs are implemented per [Phase 4 Requirements](phase-4-requirements.md), with evidence in the [Phase 4 report](phase-4-report.md) and [ADR-0003](adr/0003-single-binary-distribution.md). Phase 5 VS Code extension requirements are drafted in [Phase 5 Requirements](phase-5-requirements.md) with implementation pending the V1.1 baseline. The next milestones are completing the V1/V1.1 release gates (six-target canonical CI, RC/final publication, and final report updates), then implementing the V1.2 VS Code extension phase.
 
 ---
 
@@ -310,5 +344,6 @@ Phase 2 is implemented as V1 feature complete; see [Phase 2 Report](phase-2-repo
 - [Phase 3 Report](phase-3-report.md) — release-hardening implementation evidence and pending RC/final release gate items.
 - [Phase 4 Requirements](phase-4-requirements.md) — V1.1 single-binary packaging, embedding/extraction, signing, release, migration, and compatibility requirements.
 - [Phase 4 Report](phase-4-report.md) — single-binary implementation evidence, spike results, deviations, and pending RC/final release-gate items.
+- [Phase 5 Requirements](phase-5-requirements.md) — V1.2 GitHub-Releases-only VS Code extension requirements, decisions, packaging/VSIX, compatibility, testing, and exit gate.
 - [ADR-0003](adr/0003-single-binary-distribution.md) — selected Node 26 SEA single-binary packaging decision.
 - Research notes: `research_notes/Go HTML template LSP architecture/` (`prior-art.md`, `go-semantics.md`, `neovim-lsp.md`, `architecture-options.md`).
