@@ -127,21 +127,17 @@ func Analyze(files []File, delims Delimiters, roots []string) []Diagnostic {
 		ts.files[path] = f.Text
 		ts.indices[path] = position.NewIndex(f.Text)
 		rootName := filepath.Base(path)
-		before := map[string]bool{}
-		for name := range ts.trees {
-			before[name] = true
-		}
+		localTrees := map[string]*parse.Tree{}
 		tree := parse.New(rootName)
 		tree.Mode = parse.SkipFuncCheck | parse.ParseComments
-		if _, err := tree.Parse(f.Text, delims.Left, delims.Right, ts.trees); err != nil {
+		if _, err := tree.Parse(f.Text, delims.Left, delims.Right, localTrees); err != nil {
 			// Parser diagnostics own malformed templates; do not fabricate
 			// contextual escaping errors from a failed parse.
 			continue
 		}
-		for name := range ts.trees {
-			if !before[name] || name == rootName {
-				ts.treeFile[name] = path
-			}
+		for name, localTree := range localTrees {
+			ts.trees[name] = localTree
+			ts.treeFile[name] = path
 		}
 		ts.treeFile[rootName] = path
 	}

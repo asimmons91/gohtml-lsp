@@ -116,3 +116,23 @@ func TestDifferentialStdlibFixtures(t *testing.T) {
 		}
 	}
 }
+
+func TestDiagnosticsUseOverridingDefinitionFile(t *testing.T) {
+	files := []File{
+		{Path: "/tmp/a.gotmpl", Text: `{{define "card"}}<p>{{.X}}</p>{{end}}`},
+		{Path: "/tmp/b.gotmpl", Text: `{{define "card"}}<div title="unterminated>{{end}}{{template "card" .}}`},
+	}
+	diags := Analyze(files, Delimiters{Left: "{{", Right: "}}"}, []string{"a.gotmpl", "b.gotmpl"})
+	found := false
+	for _, d := range diags {
+		if d.File == "/tmp/b.gotmpl" && d.ErrorCode == ErrEndContext {
+			found = true
+		}
+		if d.File == "/tmp/a.gotmpl" && d.ErrorCode == ErrEndContext {
+			t.Fatalf("overriding definition diagnostic attributed to a.gotmpl: %+v", d)
+		}
+	}
+	if !found {
+		t.Fatalf("expected ErrEndContext on b.gotmpl, got %+v", diags)
+	}
+}
