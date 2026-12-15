@@ -1,6 +1,6 @@
 # AGENTS.md
 
-gohtml-lsp is an editor-agnostic LSP for Go `html/template`, covering template actions plus embedded HTML/CSS/JS. The repository is **pre-V1**: Phases 0, 1, and 2 (V1 feature complete) are implemented; Phase 3 release-hardening tooling/docs are implemented in `docs/phase-3-requirements.md` / `docs/phase-3-report.md`, with RC/final release validation next. V1 distribution is GitHub Releases only (no public npm/Mason/nvim-lspconfig packages).
+gohtml-lsp is an editor-agnostic LSP for Go `html/template`, covering template actions plus embedded HTML/CSS/JS. The repository is **pre-V1**: Phases 0, 1, and 2 (V1 feature complete) are implemented; Phase 3 release-hardening tooling/docs are implemented in `docs/phase-3-requirements.md` / `docs/phase-3-report.md`, with RC/final release validation next. V1 distribution is GitHub Releases only (no public npm/Mason/nvim-lspconfig packages). Phase 4 (post-V1 V1.1) requirements are defined in `docs/phase-4-requirements.md`: replace V1 tarballs with six standalone executables embedding stock Node 26 LTS, the matching Go helper, and the Neovim plugin; end users are assumed to have Go 1.25–1.27 and `gopls` installed for regular `.go` tooling.
 
 ## Read first
 
@@ -11,6 +11,7 @@ gohtml-lsp is an editor-agnostic LSP for Go `html/template`, covering template a
 - `docs/phase-2-report.md` — Phase 2 feature-freeze evidence, deviations, performance, and remaining release work.
 - `docs/phase-3-requirements.md` — Phase 3 V1 release-hardening distribution, compatibility, integrity, audit, and release-candidate requirements.
 - `docs/phase-3-report.md` — Phase 3 implementation evidence and pending RC/final release-gate items.
+- `docs/phase-4-requirements.md` — Phase 4 post-V1 V1.1 single-binary distribution requirements (embedded stock Node 26 runtime, Go helper, Neovim plugin, extraction/cache/signing/release gates).
 - `docs/compatibility.md`, `docs/release-checklist.md`, and `docs/known-limitations.md` — V1 support matrix, release gate checklist, and published limitations.
 - `docs/phase-0-report.md` — Gate 0 evidence and conditional-pass follow-ups.
 - `docs/adr/` — ADR-001 (runtime contract) and accepted ADR-002 (project-aware inline JS/TS contract).
@@ -30,7 +31,7 @@ gohtml-lsp is an editor-agnostic LSP for Go `html/template`, covering template a
 
 ## Locked architecture (do not relitigate without an explicit user decision)
 
-- **Model B+:** a Node/TypeScript Volar LSP owns template buffers; a native Go helper owns template/Go semantics; gopls remains a sibling for `.go` files only.
+- **Model B+:** a Node/TypeScript Volar LSP owns template buffers; a native Go helper owns template/Go semantics; gopls remains a sibling for `.go` files only. Phase 4/V1.1 embeds a stock Node 26 runtime inside a standalone executable; it is not a pure-Go rewrite.
 - Never attach gopls to template buffers, and never spawn or proxy gopls from the template server.
 - One client-facing LSP per template buffer. No multi-client-per-region design, no pure-Go rewrite, and no single Go binary for V1.
 - LSP positions are UTF-16 end to end; the Go helper may use byte offsets internally.
