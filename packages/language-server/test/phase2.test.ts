@@ -133,7 +133,7 @@ func main() {
     throw error;
   } finally {
     await client.dispose();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -190,14 +190,14 @@ func main() {
       assert.ok(diags.some((d) => d.code === 'gohtml/config/delimiters'));
     } finally {
       await invalidClient.dispose();
-      fs.rmSync(invalid, { recursive: true, force: true });
+      fs.rmSync(invalid, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   } catch (error) {
     console.error(client.stderr.slice(-5000));
     throw error;
   } finally {
     await client.dispose();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -260,7 +260,7 @@ func main() {
   } finally {
     await pullClient.dispose();
     await pushClient.dispose();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -333,7 +333,7 @@ func main() {
     throw error;
   } finally {
     await client.dispose();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -364,7 +364,7 @@ test('Phase 2 code actions expose config association quick fix through LSP', asy
     throw error;
   } finally {
     await client.dispose();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -431,7 +431,7 @@ func main() {
     throw error;
   } finally {
     await client.dispose();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -476,7 +476,7 @@ test('Phase 2 embedded HTML/CSS/TS service feature matrix remains routed through
     throw error;
   } finally {
     await client.dispose();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -499,7 +499,7 @@ test('Phase 2 go install helper fallback', () => {
     assert.equal(response.result?.protocolVersion, '0.3.0');
     assert.ok(response.result?.escapeForkVersion, 'go install helper should report escaping fork version');
   } finally {
-    fs.rmSync(gobin, { recursive: true, force: true });
+    fs.rmSync(gobin, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -541,6 +541,6 @@ func main() {
     throw error;
   } finally {
     await client.dispose();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

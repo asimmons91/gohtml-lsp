@@ -8,6 +8,7 @@ import {
   packagedRoot,
   readPackagedManifest,
   resolveEmbeddedHelper,
+  resolveExtractedTypescriptLib,
 } from './runtime';
 
 const require = createRequire(import.meta.url);
@@ -22,11 +23,18 @@ export const CORPUS_DIR = path.join(REPO_ROOT, '.corpus');
 let embeddedHelperErrorLogged = false;
 
 export function resolveTypescriptLibDir(): string {
+  if (isPackagedSea()) {
+    const extracted = resolveExtractedTypescriptLib();
+    if (extracted?.path) return extracted.path;
+    if (extracted?.error) {
+      console.error(`[gohtml-lsp] embedded TypeScript SDK extraction failed: ${extracted.error}`);
+    }
+    const seaRoot = packagedRoot();
+    if (seaRoot) return path.join(seaRoot, 'node_modules', 'typescript', 'lib');
+  }
   try {
     return path.dirname(require.resolve('typescript/lib/typescript.js'));
   } catch {
-    const seaRoot = packagedRoot();
-    if (seaRoot) return path.join(seaRoot, 'node_modules', 'typescript', 'lib');
     return path.join(SERVER_PACKAGE_ROOT, 'node_modules', 'typescript', 'lib');
   }
 }

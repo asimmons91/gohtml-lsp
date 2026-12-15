@@ -125,6 +125,105 @@ function pruneOldVersionCaches(manifest: PackagedManifest): void {
   }
 }
 
+function walkRelativeFiles(root: string, prefix = ''): string[] {
+  const files: string[] = [];
+  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const full = path.join(root, entry.name);
+    if (entry.isDirectory()) files.push(...walkRelativeFiles(full, relative));
+    else if (entry.isFile()) files.push(relative);
+  }
+  return files.sort();
+}
+
+export interface ExtractedTypescriptLibResult {
+  path?: string;
+  error?: string;
+}
+
+/**
+ * Extract embedded TypeScript SDK assets to the real filesystem cache for SEA
+ * runs. TypeScript's compiler host resolves default lib files from filesystem
+ * paths, which is unreliable for VFS paths on Windows in particular.
+ */
+export function resolveExtractedTypescriptLib(): ExtractedTypescriptLibResult | undefined {
+  if (!isSea()) return undefined;
+  let manifest: PackagedManifest | undefined;
+  try {
+    manifest = readPackagedManifest();
+    if (!manifest) throw new Error('embedded asset manifest missing');
+    const root = packagedRoot();
+    if (!root) throw new Error('packaged root unavailable');
+    const sourceDir = path.join(root, 'node_modules', 'typescript', 'lib');
+    if (!fs.existsSync(path.join(sourceDir, 'typescript.js'))) {
+      throw new Error(`embedded TypeScript lib directory missing at ${sourceDir}`);
+    }
+    const tsVersion = manifest.typescriptVersion ?? 'unknown';
+    const cacheRoot = path.join(helperCacheBaseDir(), 'typescript');
+    const targetDir = path.join(cacheRoot, `${manifest.version}-ts${tsVersion}`);
+    const markerPath = path.join(targetDir, '.gohtml-lsp-typescript.json');
+    const cacheValid = (): boolean => {
+      try {
+        const marker = JSON.parse(fs.readFileSync(markerPath, 'utf8')) as {
+          version?: string;
+          typescriptVersion?: string;
+          files?: Array<{ path: string; size: number }>;
+        };
+        if (marker.version !== manifest!.version || marker.typescriptVersion !== tsVersion || !Array.isArray(marker.files)) return false;
+        for (const file of marker.files) {
+          const stat = fs.lstatSync(path.join(targetDir, ...file.path.split('/')));
+          if (!stat.isFile() || stat.size !== file.size) return false;
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    if (cacheValid()) return { path: targetDir };
+    const releaseLock = acquireExtractionLock();
+    let tempDir: string | undefined;
+    try {
+      if (cacheValid()) return { path: targetDir };
+      tempDir = `${targetDir}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
+      fs.rmSync(tempDir, { recursive: true, force: true });
+      const files = walkRelativeFiles(sourceDir);
+      const markerFiles: Array<{ path: string; size: number }> = [];
+      for (const relative of files) {
+        const data = fs.readFileSync(path.join(sourceDir, ...relative.split('/')));
+        const destination = path.join(tempDir, ...relative.split('/'));
+        fs.mkdirSync(path.dirname(destination), { recursive: true });
+        fs.writeFileSync(destination, data);
+        markerFiles.push({ path: relative, size: data.length });
+      }
+      fs.writeFileSync(path.join(tempDir, '.gohtml-lsp-typescript.json'), `${JSON.stringify({ version: manifest.version, typescriptVersion: tsVersion, files: markerFiles }, null, 2)}\n`, 'utf8');
+      if (fs.existsSync(targetDir)) fs.rmSync(targetDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      fs.renameSync(tempDir, targetDir);
+      tempDir = undefined;
+      if (!cacheValid()) throw new Error('extracted TypeScript SDK verification failed');
+      try {
+        for (const entry of fs.readdirSync(cacheRoot, { withFileTypes: true })) {
+          if (!entry.isDirectory() || path.join(cacheRoot, entry.name) === targetDir) continue;
+          pruneStaleCacheDir(path.join(cacheRoot, entry.name));
+        }
+      } catch {
+        // best effort pruning
+      }
+      return { path: targetDir };
+    } finally {
+      if (tempDir) {
+        try {
+          fs.rmSync(tempDir, { recursive: true, force: true });
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+      releaseLock();
+    }
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 function acquireExtractionLock(): () => void {
   const base = helperCacheBaseDir();
   fs.mkdirSync(base, { recursive: true, mode: 0o700 });

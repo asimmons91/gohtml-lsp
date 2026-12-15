@@ -802,6 +802,12 @@ async function verifyTargetExecutable(target: (typeof TARGETS)[number], executab
     }
 
     const lsp = await verifyLspSmoke(executable, tempRoot, env, version);
+    const tsCacheRoot = path.join(cacheDir, 'typescript');
+    ensure(fs.existsSync(tsCacheRoot), 'embedded TypeScript SDK was not extracted to cache');
+    const tsCacheDir = fs.readdirSync(tsCacheRoot)
+      .map((entry) => path.join(tsCacheRoot, entry))
+      .find((entry) => fs.existsSync(path.join(entry, 'typescript.js')) && fs.existsSync(path.join(entry, 'lib.dom.d.ts')));
+    ensure(tsCacheDir, 'extracted TypeScript SDK cache is missing typescript.js/lib.dom.d.ts');
     const regression = await verifyPackagedRegression(executable, tempRoot);
     const nvim = await verifyNeovimSmoke(executable, pluginDir, tempRoot, env, version);
     const degraded = await verifyDegradedNoHelper(executable, tempRoot, env);

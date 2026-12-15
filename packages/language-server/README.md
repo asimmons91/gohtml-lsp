@@ -105,7 +105,7 @@ gohtml-lsp --print-manifest
 
 ### Helper cache and overrides
 
-The embedded helper is extracted atomically to a user-writable cache keyed by app version/target/helper SHA-256: `$XDG_CACHE_HOME/gohtml-lsp/...` on Linux (or `~/.cache`), `~/Library/Caches/gohtml-lsp/...` on macOS, `%LOCALAPPDATA%\gohtml-lsp\...` on Windows. It is reused on subsequent runs and replaced if corrupted or upgraded; stale version/target/hash cache entries older than 24 hours are pruned automatically (never unrelated directories under `GOHTML_CACHE_DIR`). Set `GOHTML_CACHE_DIR` to relocate the cache root, or set `helper.path` in `.gohtml-lsp.json` / `GOHTML_HELPER_BIN` to override the helper. Helper discovery order is `helper.path` > `GOHTML_HELPER_BIN` > embedded extracted helper > `PATH`.
+The embedded helper is extracted atomically to a user-writable cache keyed by app version/target/helper SHA-256: `$XDG_CACHE_HOME/gohtml-lsp/...` on Linux (or `~/.cache`), `~/Library/Caches/gohtml-lsp/...` on macOS, `%LOCALAPPDATA%\gohtml-lsp\...` on Windows. Embedded TypeScript SDK assets are similarly extracted under `<cache root>/typescript/` for packaged runs. Cache entries are reused on subsequent runs and replaced if corrupted or upgraded; stale version/target/hash and TypeScript cache entries older than 24 hours are pruned automatically (never unrelated directories under `GOHTML_CACHE_DIR`). Set `GOHTML_CACHE_DIR` to relocate the cache root, or set `helper.path` in `.gohtml-lsp.json` / `GOHTML_HELPER_BIN` to override the helper. Helper discovery order is `helper.path` > `GOHTML_HELPER_BIN` > embedded extracted helper > `PATH`.
 
 To clear cached helpers/uninstall, remove the `gohtml-lsp` cache directory and the executable (and any extracted plugin directory you created).
 
