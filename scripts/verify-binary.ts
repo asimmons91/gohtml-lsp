@@ -135,12 +135,25 @@ function resolveOnPath(name: string): string | undefined {
 }
 
 function sanitizedEnv(tempRoot: string, cacheDir: string): { env: NodeJS.ProcessEnv; sanitizedPath: string; allowedBinDir: string } {
-  const allowedBinDir = path.join(tempRoot, 'allowed-bin');
-  fs.mkdirSync(allowedBinDir, { recursive: true });
   const keepNames = process.platform === 'win32' ? ['go.exe', 'nvim.exe', 'gopls.exe'] : ['go', 'nvim', 'gopls'];
+  const hiddenNames = ['node', 'node.exe', 'npm', 'npm.cmd', 'npx', 'npx.cmd', 'gohtml-go-helper', 'gohtml-go-helper.exe'];
+  const originalDirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
+  const cleanToolDirs: string[] = [];
+  for (const dir of originalDirs) {
+    const hasKeep = keepNames.some((name) => fs.existsSync(path.join(dir, name)));
+    if (!hasKeep) continue;
+    const hasHidden = hiddenNames.some((name) => fs.existsSync(path.join(dir, name)));
+    if (hasHidden) continue;
+    if (!cleanToolDirs.includes(dir)) cleanToolDirs.push(dir);
+  }
+  const allowedBinDir = path.join(tempRoot, 'allowed-bin');
+  let allowedBinHasTools = false;
   for (const name of keepNames) {
+    const alreadyAvailable = cleanToolDirs.some((dir) => fs.existsSync(path.join(dir, name)));
+    if (alreadyAvailable) continue;
     const source = resolveOnPath(name);
     if (!source) continue;
+    fs.mkdirSync(allowedBinDir, { recursive: true });
     const destination = path.join(allowedBinDir, name);
     try {
       fs.symlinkSync(source, destination);
@@ -148,11 +161,16 @@ function sanitizedEnv(tempRoot: string, cacheDir: string): { env: NodeJS.Process
       fs.copyFileSync(source, destination);
       if (process.platform !== 'win32') fs.chmodSync(destination, 0o755);
     }
+    allowedBinHasTools = true;
   }
-  for (const hidden of ['node', 'node.exe', 'npm', 'npm.cmd', 'npx', 'npx.cmd', 'gohtml-go-helper', 'gohtml-go-helper.exe']) {
-    ensure(!fs.existsSync(path.join(allowedBinDir, hidden)), `sanitized PATH unexpectedly exposes ${hidden}`);
+  const sanitizedDirs = [...cleanToolDirs];
+  if (allowedBinHasTools) sanitizedDirs.push(allowedBinDir);
+  for (const dir of sanitizedDirs) {
+    for (const hidden of hiddenNames) {
+      ensure(!fs.existsSync(path.join(dir, hidden)), `sanitized PATH unexpectedly exposes ${hidden} in ${dir}`);
+    }
   }
-  const sanitizedPath = allowedBinDir;
+  const sanitizedPath = sanitizedDirs.join(path.delimiter);
   const env: NodeJS.ProcessEnv = { ...process.env, PATH: sanitizedPath, GOHTML_CACHE_DIR: cacheDir };
   delete env.GOHTML_HELPER_BIN;
   delete env.GOHTML_LSP_SERVER;
@@ -673,7 +691,24 @@ async function verifyTargetExecutable(target: (typeof TARGETS)[number], executab
       const user = process.env.USERNAME || process.env.USER || '';
       if (!user) throw new Error('cannot determine Windows username for read-only ACL test');
       execFileSync('icacls', [readonlyDir, '/inheritance:r', '/grant:r', `${user}:(OI)(CI)(RX)`], { stdio: 'pipe' });
+      execFileSync('icacls', [readonlyDir, '/deny', `${user}:(OI)(CI)(W)`], { stdio: 'pipe' });
+      execFileSync('icacls', [readonlyDir, '/deny', '*S-1-1-0:(OI)(CI)(W)'], { stdio: 'pipe' });
       readonlyRestore = () => {
+        try {
+          execFileSync('icacls', [readonlyDir, '/remove:d', '*S-1-1-0'], { stdio: 'pipe' });
+        } catch {
+          // best effort cleanup
+        }
+        try {
+          execFileSync('icacls', [readonlyDir, '/remove:d', user], { stdio: 'pipe' });
+        } catch {
+          // best effort cleanup
+        }
+        try {
+          execFileSync('icacls', [readonlyDir, '/reset'], { stdio: 'pipe' });
+        } catch {
+          // best effort cleanup
+        }
         try {
           execFileSync('icacls', [readonlyDir, '/grant:r', `${user}:(OI)(CI)(F)`], { stdio: 'pipe' });
         } catch {

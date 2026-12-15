@@ -43,7 +43,7 @@ Phase 4 implements the V1.1 single-binary distribution path on top of the V1 fea
   - `linux-arm64`: `162,692,144` bytes;
   - `darwin-x64`: `160,789,252` bytes; `darwin-arm64`: `157,588,644` bytes;
   - `win32-x64.exe`: `112,787,272` bytes; `win32-arm64.exe`: `100,580,680` bytes.
-  - Linux x64 manifest: target `linux-x64`, Node `26.13.1`, helper sha256 `648dcc97...`, TypeScript `6.0.3`. Local measurements: cold startup 260 ms, warm startup 259 ms, first helper extraction 314 ms, warm helper lookup 305 ms, server RSS peak ~302,392 KiB (~295 MiB) during the LSP TypeScript fixture smoke (within the <500 MB typical budget); first-start extraction is <1 s. Native per-target startup/extraction/RSS measurements are emitted by `verify-binary --report` and collected by CI summaries/artifacts.
+  - Linux x64 manifest: target `linux-x64`, Node `26.13.1`, helper sha256 `648dcc97...`, TypeScript `6.0.3`. Local measurements across runs: cold startup 260–263 ms, warm startup 258–259 ms, first helper extraction 314–315 ms, warm helper lookup 303–305 ms, server RSS peak ~293–295 MiB during the LSP TypeScript fixture smoke (within the <500 MB typical budget); first-start extraction is <1 s. Native per-target startup/extraction/RSS measurements are emitted by `verify-binary --report` and collected by CI summaries/artifacts.
 - **Local target verification:** `npm run verify:binary -- --target linux-x64 --report ...` passed with complete metadata:
   - `--version`/`--help`/`--print-manifest`/`--extract-plugin` fresh+idempotent+conflict+`--force`/`--print-helper-path`;
   - manifest/version/embedded Node/helper/TypeScript metadata checks;

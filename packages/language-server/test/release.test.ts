@@ -168,7 +168,7 @@ test('SBOM, license inventory, notices, and release notes cover all shipped runt
   assert.deepEqual(checkLicenseInventory(inventory), []);
   assert.equal(inventory.nodeRuntime.version, '26.13.1');
   const notices = generateNotices(version);
-  const rootLicenseText = fs.readFileSync(path.join(ROOT, 'LICENSE'), 'utf8').trim();
+  const rootLicenseText = fs.readFileSync(path.join(ROOT, 'LICENSE'), 'utf8').replace(/\r\n/g, '\n').trim();
   assert.match(notices, /@gohtml\/language-server/);
   assert.match(notices, /@gohtml\/helper-linux-x64/);
   assert.match(notices, /gohtml-lsp-neovim-plugin/);
@@ -334,6 +334,8 @@ test('binary release and CI workflows enforce build matrix, canonical clean-inst
   assert.match(release, /Restore Unix executable modes after artifact download/);
   assert.match(release, /find dist -maxdepth 1 -type f -name 'gohtml-lsp-\*' ! -name '\*\.exe' -exec chmod \+x/);
   assert.match(release, /golang\.org\/x\/tools\/gopls@v0\.25\.0/);
+  assert.match(release, /golang\.org\/x\/tools\/gopls@\$\{\{ matrix\.gopls \}\}/);
+  assert.match(release, /gopls: 'v0\.21\.0'[\s\S]*gopls: 'v0\.23\.0'[\s\S]*gopls: 'v0\.25\.0'/);
   assert.match(release, /binary-compat/);
   assert.match(release, /go: '1\.25\.x'[\s\S]*go: '1\.26\.x'[\s\S]*go: '1\.27\.x'/);
   assert.match(release, /neovim: 'v0\.11\.0'[\s\S]*neovim: 'v0\.12\.0'[\s\S]*neovim: 'v0\.13\.0'/);
@@ -349,6 +351,8 @@ test('binary release and CI workflows enforce build matrix, canonical clean-inst
   assert.match(ci, /pack-binary\.mjs --target/);
   assert.match(ci, /test:binary/);
   assert.match(ci, /golang\.org\/x\/tools\/gopls@v0\.25\.0/);
+  assert.match(ci, /golang\.org\/x\/tools\/gopls@\$\{\{ matrix\.gopls \}\}/);
+  assert.match(ci, /gopls: 'v0\.21\.0'[\s\S]*gopls: 'v0\.23\.0'[\s\S]*gopls: 'v0\.25\.0'/);
   assert.match(ci, /binary-compat/);
   assert.match(ci, /go: '1\.25\.x'[\s\S]*go: '1\.26\.x'[\s\S]*go: '1\.27\.x'/);
   assert.match(ci, /neovim: 'v0\.11\.0'[\s\S]*neovim: 'v0\.12\.0'[\s\S]*neovim: 'v0\.13\.0'/);

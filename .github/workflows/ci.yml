@@ -236,10 +236,13 @@ jobs:
         include:
           - go: '1.25.x'
             neovim: 'v0.11.0'
+            gopls: 'v0.21.0'
           - go: '1.26.x'
             neovim: 'v0.12.0'
+            gopls: 'v0.23.0'
           - go: '1.27.x'
             neovim: 'v0.13.0'
+            gopls: 'v0.25.0'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -258,7 +261,7 @@ jobs:
       - name: Install gopls
         shell: bash
         run: |
-          go install golang.org/x/tools/gopls@v0.25.0
+          go install golang.org/x/tools/gopls@${{ matrix.gopls }}
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - uses: rhysd/action-setup-vim@v1
