@@ -1,6 +1,6 @@
 # Phase 4 Requirements — V1.1 Single-Binary Distribution
 
-- **Status:** Requirements defined — implementation pending after the Phase 3 V1 release
+- **Status:** Implemented — single-binary packaging/verification/docs complete; six-target canonical CI and RC/final release validation pending
 - **Date:** 2026-12-15
 - **Parent roadmap:** [High-Level Roadmap to V1](roadmap.md)
 - **Phase 3 baseline:** [Phase 3 Requirements](phase-3-requirements.md) and [Phase 3 Report](phase-3-report.md)

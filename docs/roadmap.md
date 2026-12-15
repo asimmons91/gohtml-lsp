@@ -209,7 +209,7 @@ Phase 0 ──► Gate 0 ──► Phase 1 (v0.1) ──► Phase 2 (feature com
 
 **Detailed requirements:** [Phase 4 Requirements](phase-4-requirements.md).
 
-**Status:** Requirements defined — implementation pending after the V1 release.
+**Status:** Single-binary implementation complete; six-target canonical CI and RC/final release validation pending. Evidence is in the [Phase 4 report](phase-4-report.md) and [ADR-0003](adr/0003-single-binary-distribution.md).
 
 **Phase 4 decisions:** Post-V1 Phase 4 (V1.1) replaces V1 tarballs with six standalone executables; packaging approach chosen by spike among `@yao-pkg/pkg --sea`, official Node 26 SEA + postject, and a Go launcher stub (stock unmodified Node 26.13.1 runtime required); target-specific Go helper embedded and extracted to a versioned/hash-keyed user cache; `packages/nvim` embedded with `--extract-plugin <dir>`; end users need no Node/npm/helper download and are assumed to have Go 1.25–1.27 + `gopls` installed; macOS ad-hoc signing with documented Gatekeeper/SmartScreen guidance; checksums, OIDC attestations, SBOM, and notices retained; no public npm/Mason/nvim-lspconfig.
 
@@ -294,7 +294,7 @@ For a solo side project these are areas of the codebase, not independent workstr
 
 ### Immediate next step
 
-Phase 2 is implemented as V1 feature complete; see [Phase 2 Report](phase-2-report.md) for evidence, corpus measurements, deviations, and remaining release work. Phase 3 decisions and detailed requirements are recorded in [Phase 3 Requirements](phase-3-requirements.md), and release-hardening implementation evidence is recorded in the [Phase 3 report](phase-3-report.md). The next milestone is Phase 3 release-gate completion: release candidates with frozen-corpus validation, final `v1.0.0` publication, and final report updates. After V1 ships, Phase 4 delivers V1.1 single-binary distribution per [Phase 4 Requirements](phase-4-requirements.md).
+Phase 2 is implemented as V1 feature complete; see [Phase 2 Report](phase-2-report.md) for evidence, corpus measurements, deviations, and remaining release work. Phase 3 decisions and detailed requirements are recorded in [Phase 3 Requirements](phase-3-requirements.md), and release-hardening implementation evidence is recorded in the [Phase 3 report](phase-3-report.md). Phase 4 single-binary packaging/verification/docs are implemented per [Phase 4 Requirements](phase-4-requirements.md), with evidence in the [Phase 4 report](phase-4-report.md) and [ADR-0003](adr/0003-single-binary-distribution.md). The next milestones are completing the V1/V1.1 release gates (six-target canonical CI, RC/final publication, and final report updates).
 
 ---
 
@@ -309,4 +309,6 @@ Phase 2 is implemented as V1 feature complete; see [Phase 2 Report](phase-2-repo
 - [Phase 3 Requirements](phase-3-requirements.md) — V1 release-hardening distribution, compatibility, integrity, audit, and release-candidate requirements.
 - [Phase 3 Report](phase-3-report.md) — release-hardening implementation evidence and pending RC/final release gate items.
 - [Phase 4 Requirements](phase-4-requirements.md) — V1.1 single-binary packaging, embedding/extraction, signing, release, migration, and compatibility requirements.
+- [Phase 4 Report](phase-4-report.md) — single-binary implementation evidence, spike results, deviations, and pending RC/final release-gate items.
+- [ADR-0003](adr/0003-single-binary-distribution.md) — selected Node 26 SEA single-binary packaging decision.
 - Research notes: `research_notes/Go HTML template LSP architecture/` (`prior-art.md`, `go-semantics.md`, `neovim-lsp.md`, `architecture-options.md`).
