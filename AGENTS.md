@@ -50,7 +50,7 @@ gohtml-lsp is an editor-agnostic LSP for Go `html/template`, covering template a
 - Use Conventional Commits for commit messages: `<type>[optional scope]: <summary>` (for example `feat(server): add template navigation`, `fix(helper): bound workspace fallback`, `docs: update Phase 1 report`). Keep commits focused and write the summary in the imperative mood.
 - Name branches with a matching conventional type prefix and lowercase kebab-case, for example `feat/phase-2-discovery`, `fix/helper-timeout`, `refactor/scoped-index`, or `docs/config-guide`. Do not use bare phase names for new branches.
 - After opening a pull request, run the `@code-review` skill (`.opencode/skills/code-review/SKILL.md`) against the PR. Post each actionable finding as a comment on that PR (inline on the affected file/line when possible), not only in chat. When a finding is fixed, rerun the documented checks, push the fix, reply on that finding's comment/conversation with the fix and commit reference, and mark the conversation resolved. Update the PR description/comments so they reflect the final state.
-- Code review every PR as soon as it is opened. Complete at least two rounds of code review and fixes, rerunning the relevant checks after each round, so changes meet correctness requirements and bugs are sufficiently found before merge.
+- Automatically code review every PR as soon as it is opened, and complete at least two rounds of code review and fixes before merge. Every review round, including the automatic review on PR open, must use the `@code-review` skill (`.opencode/skills/code-review/SKILL.md`); rerun the relevant checks after each round so changes meet correctness requirements and bugs are sufficiently found.
 
 ## Documentation conventions
 
