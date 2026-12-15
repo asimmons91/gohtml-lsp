@@ -123,7 +123,10 @@ All MUST requirements are implemented and exercised. The following limitations/i
 
 ## 5. Remaining Phase 3 release work
 
-- Public npm publishing/versioning workflow and release signing/provenance, Mason/lspconfig contribution decisions, and exact Node/Go/Neovim compatibility policy.
-- Installation docs/migration notes, compatibility matrix publication, release-candidate soak/corpus freeze, and issue/support templates.
-- Optional licensing/security review of the escaping fork and shipped dependency notices/SBOM.
-- Release notes/known-limitations publication and final clean-install validation on every supported platform/toolchain combination.
+Phase 3 decisions and detailed requirements are recorded in [Phase 3 Requirements](phase-3-requirements.md). Remaining release work:
+
+- GitHub Releases-only workflow with lockstep `@gohtml/language-server`/`@gohtml/helper-*` tarballs, `SHA256SUMS`, build provenance attestations, and `gohtml-lsp`/package version consistency; public npm publishing, Mason registry packages, and upstream nvim-lspconfig support are deferred beyond V1.
+- Exact compatibility policy and matrix: Linux/macOS/Windows x64/arm64, Node 26 LTS (`>=26.13.1`), Go 1.25–1.27, Neovim 0.11–0.13 with pull diagnostics on 0.12+.
+- Manual Neovim setup and GitHub Release installation/migration docs, `go install` fallback docs, issue/support templates, and `docs/compatibility.md`.
+- Internal license audit, `THIRD_PARTY_NOTICES.md`, SBOM generation/publication, and security/workspace-trust review of the escaping fork and shipped dependencies.
+- `v1.0.0-rc.N` release-candidate gate with frozen-corpus validation, regression/clean-install matrix, release notes/known-limitations publication, final `1.0.0` release, and `docs/phase-3-report.md` evidence.

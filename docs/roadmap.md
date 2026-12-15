@@ -25,14 +25,14 @@ Progress is measured by working evidence at each gate, not by dates or hours. Sc
 | Editor contract | **One client-facing LSP server per template buffer.** Target LSP 3.17 baseline, UTF-16 positions, editor-agnostic with Neovim as the first client. Optional internal child processes stay hidden behind the server. |
 | Template semantics | **Full report baseline in V1:** template graph and cross-file definitions, FuncMaps and built-ins, dot-type inference, contextual-escaping diagnostics, and undefined template/function checks. |
 | Template discovery | **Infer from Go call sites plus config override.** Primary discovery walks `ParseFiles`, `ParseGlob`, `ParseFS`, `embed.FS`, `Execute`, and `ExecuteTemplate`; dynamic sets degrade conservatively. |
-| Support matrix | **Linux, macOS, and Windows; Node LTS; Neovim 0.11+ (0.12+ for pull diagnostics); Go 1.25+ floor**, with supported Go versions pinned for the escaping fork. |
+| Support matrix | **Linux, macOS, and Windows on x64/arm64; Node 26 LTS (>=26.13.1); Neovim 0.11–0.13 (0.12+ for pull diagnostics); Go 1.25–1.27**, with supported Go versions pinned for the escaping fork. |
 | Working mode | **Solo side project, gate-driven.** No fixed release date. Work proceeds phase by phase, and V1 scope may be trimmed between phases if needed. |
 | Phase 0 tooling | **mise + npm.** mise pins exact Node LTS and Go versions; npm manages Node packages with a committed lockfile. Neovim 0.11+ is installed separately for headless tests. |
 | Inline JS/TS contract | **Project-aware TypeScript per template accepted at Gate 0** (ADR-002). V1 resolves module imports and `tsconfig` paths against the template's project context, including `<script>` and `on*` handlers and the DOM lib. Per-script TypeScript remains the documented fallback. |
 
 ### 2.1 Defaults carried into V1
 
-These defaults were confirmed in Phase 1; Phase 2 changes are recorded in [Phase 2 Requirements](phase-2-requirements.md).
+These defaults were confirmed in Phase 1; Phase 2 changes are recorded in [Phase 2 Requirements](phase-2-requirements.md), and Phase 3 release/distribution decisions are recorded in [Phase 3 Requirements](phase-3-requirements.md).
 
 | Area | V1 default |
 |---|---|
@@ -43,6 +43,7 @@ These defaults were confirmed in Phase 1; Phase 2 changes are recorded in [Phase
 | Rename from Go | Go-field rename initiated from Go remains V1.1; template-side dot fields are read-only in V1; template names, variables, and FuncMap functions rename in V1. |
 | Multi-root workspaces | V1.1; single root plus single-file mode in V1. |
 | Framework adapters | Hugo, Gin, Echo, and Fiber adapters are in Phase 2; other framework adapters are post-V1. |
+| V1 distribution | GitHub Releases-only tarballs for the server and six platform helpers; manual Neovim setup; `go install` helper fallback. Public npm publishing, Mason registry packages, and upstream nvim-lspconfig support are deferred beyond V1. |
 
 ### 2.2 Explicit V1 cuts
 
@@ -180,16 +181,25 @@ Phase 0 ──► Gate 0 ──► Phase 1 (v0.1) ──► Phase 2 (feature com
 
 **Objective:** ship a clean, supportable V1.
 
+**Detailed requirements:** [Phase 3 Requirements](phase-3-requirements.md).
+
+**Status:** Requirements defined; release-hardening implementation pending.
+
+**Phase 3 decisions:** GitHub Releases-only distribution with lockstep `@gohtml/language-server`/`@gohtml/helper-*` tarballs and `gohtml-lsp` CLI, tag-driven `v1.0.0-rc.N` candidates then `v1.0.0`; manual Neovim setup (docs-only; public npm, Mason registry, and upstream nvim-lspconfig deferred); Node 26 LTS (>=26.13.1), Go 1.25–1.27, Neovim 0.11–0.13; internal license audit + SBOM + checksums/provenance attestations.
+
 **Deliverables**
 
-- Installation docs for Neovim, npm, Mason/lspconfig, `go install`, and gopls coexistence; `:checkhealth` coverage for missing Node, Go toolchain, or gopls.
-- Compatibility matrix (OS, Node LTS, Neovim, Go), migration/known-limitations notes, and release checklist.
-- Regression gates, release candidates, final corpus pass, and support/issue templates.
+- Installation docs for GitHub Release tarballs, manual Neovim setup, `go install` fallback, and gopls coexistence; `:checkhealth` coverage for toolchain/helper/gopls requirements and degradation.
+- Compatibility matrix (Linux/macOS/Windows x64/arm64; Node 26 LTS; Go 1.25–1.27; Neovim 0.11–0.13), migration/known-limitations notes, release notes, issue/support templates, and release checklist.
+- Release workflow and verification scripts producing server + six helper tarballs, `SHA256SUMS`, GitHub build provenance attestations, SBOM, and third-party notices.
+- Internal license/security audit (including escaping-fork attribution), regression gates, release candidates with frozen-corpus validation, final corpus pass, and clean-install validation across supported targets.
 
-**Exit gate**
+**Exit gate (V1 release)**
 
-- Clean install from scratch works on every supported platform/toolchain combination.
-- No release-blocking bugs; release notes and known limitations are published.
+- Clean install from scratch works on every supported platform/toolchain combination from GitHub Release artifacts; documented manual Neovim setup and `go install` fallback work.
+- At least one `v1.0.0-rc.N` passes the frozen-corpus, compatibility, artifact-integrity, and clean-install gate; final `v1.0.0` matches the validated RC or repeats the gate.
+- No release-blocking bugs; license audit/SBOM, release notes, compatibility matrix, and known limitations are published.
+- No public npm/Mason/nvim-lspconfig publication is claimed or required for V1.
 
 ---
 
@@ -220,7 +230,7 @@ For a solo side project these are areas of the codebase, not independent workstr
 | Dot-type coverage is low on real projects | Gate 0 metric and Phase 2 | Measure on the corpus; target at least 80% for supported static call sites; use `go/packages` overlays and caching; interfaces get methods-only; `gotype:`/config hints; never emit false field errors. |
 | Large-module first-completion load is unusably slow | Phase 1 entry blocker | Scoped package loading, caching, and bounded partial results before Phase 1 is called usable. |
 | Escaping fork drifts from Go releases | Phase 2 | Isolate `internal/escape`; pin supported Go versions; differential corpus in CI; BSD notices; treat new Go releases as test triggers. |
-| Install complexity (Node + helper + gopls) | Phase 1 and Phase 3 | Platform helper binaries via npm optional dependencies; `go install` fallback; Mason recipe; `:checkhealth`; clear degradation when Go/gopls is missing. |
+| Install complexity (Node + helper + gopls) | Phase 1 and Phase 3 | GitHub Releases-only server and platform helper tarballs; `go install` fallback; manual Neovim setup docs; `:checkhealth`; clear degradation when Go/gopls is missing. |
 | gopls remains attached to template buffers and duplicates diagnostics | Phase 1 | Document excluding template filetypes from gopls; keep `templateExtensions = []`; formatter filter; health check warning. |
 | Untrusted workspace executes code | All phases | Never execute templates; pin TypeScript/tsserver; no project-local binaries by default; workspace-trust guidance. |
 
@@ -234,12 +244,13 @@ For a solo side project these are areas of the codebase, not independent workstr
 - gopls is a sibling for `.go` files only; template buffers belong to the new server.
 - V1 includes the full template-semantics baseline: graph, FuncMaps, dot types, escaping diagnostics, and undefined template/function checks.
 - Template discovery is inferred from Go call sites with config override.
-- Support matrix: Linux, macOS, Windows; Node LTS; Neovim 0.11+ (0.12+ for pull diagnostics); Go 1.25+ floor, pinned for the escaping fork.
+- Support matrix: Linux, macOS, Windows on x64/arm64; Node 26 LTS (>=26.13.1); Neovim 0.11–0.13 (0.12+ for pull diagnostics); Go 1.25–1.27 fixed for the escaping fork.
 - Solo side project: gate-driven, no fixed release date.
 - Inline JS/TS contract: **project-aware TypeScript per template accepted** (ADR-002); per-script fallback documented.
 - Gate 0: **conditional pass** (2026-12-14).
 - Dot-type target: **at least 80%** of direct dot actions in projects with a supported static call site.
 - Large-module first-completion load: **Phase 1 entry blocker**.
+- Phase 3 distribution: **GitHub Releases only for V1** using the existing `@gohtml/language-server`/`@gohtml/helper-*` names and `gohtml-lsp` CLI; manual Neovim setup only (public npm, Mason registry, and upstream nvim-lspconfig deferred); internal license audit + SBOM + checksums/provenance attestations; `v1.0.0-rc.N` candidates then `v1.0.0`.
 
 ### Phase 1 entry risks
 
@@ -253,7 +264,7 @@ For a solo side project these are areas of the codebase, not independent workstr
 
 ### Immediate next step
 
-Phase 2 is implemented as V1 feature complete; see [Phase 2 Report](phase-2-report.md) for evidence, corpus measurements, deviations, and remaining release work. The next milestone is Phase 3 (V1 release hardening): finalize release/distribution decisions, compatibility matrix and installation docs, release candidates/corpus freeze, support templates, and clean-install release validation.
+Phase 2 is implemented as V1 feature complete; see [Phase 2 Report](phase-2-report.md) for evidence, corpus measurements, deviations, and remaining release work. Phase 3 decisions and detailed requirements are recorded in [Phase 3 Requirements](phase-3-requirements.md). The next milestone is Phase 3 implementation (V1 release hardening): release workflow/artifacts, compatibility matrix and installation docs, internal license/SBOM audit, release candidates with frozen-corpus validation, support templates, and clean-install release validation.
 
 ---
 
@@ -265,4 +276,5 @@ Phase 2 is implemented as V1 feature complete; see [Phase 2 Report](phase-2-repo
 - [Phase 1 Report](phase-1-report.md) — v0.1 implementation evidence, corpus measurements, deviations, and known limitations.
 - [Phase 2 Requirements](phase-2-requirements.md) — V1 feature-complete requirements and exit gate.
 - [Phase 2 Report](phase-2-report.md) — V1 feature-freeze evidence, corpus measurements, deviations, and remaining release work.
+- [Phase 3 Requirements](phase-3-requirements.md) — V1 release-hardening distribution, compatibility, integrity, audit, and release-candidate requirements.
 - Research notes: `research_notes/Go HTML template LSP architecture/` (`prior-art.md`, `go-semantics.md`, `neovim-lsp.md`, `architecture-options.md`).
