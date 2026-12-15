@@ -100,6 +100,12 @@ function makeTempBadDelimProject(): string {
   return dir;
 }
 
+function removeTempDir(dir: string): void {
+  // On Windows, child server/helper processes can briefly keep temp project
+  // directories locked after Neovim exits, causing EPERM during cleanup.
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+}
+
 const htmlProjectDir = makeTempHtmlProject();
 const noHtmlProjectDir = makeTempNoHtmlProject();
 const customDelimProjectDir = makeTempCustomDelimProject();
@@ -175,11 +181,11 @@ try {
     }
   }
 } finally {
-  fs.rmSync(htmlProjectDir, { recursive: true, force: true });
-  fs.rmSync(noHtmlProjectDir, { recursive: true, force: true });
-  fs.rmSync(customDelimProjectDir, { recursive: true, force: true });
-  fs.rmSync(orphanProjectDir, { recursive: true, force: true });
-  fs.rmSync(badDelimProjectDir, { recursive: true, force: true });
-  fs.rmSync(resultDir, { recursive: true, force: true });
+  removeTempDir(htmlProjectDir);
+  removeTempDir(noHtmlProjectDir);
+  removeTempDir(customDelimProjectDir);
+  removeTempDir(orphanProjectDir);
+  removeTempDir(badDelimProjectDir);
+  removeTempDir(resultDir);
 }
 if (failed) process.exit(1);
