@@ -25,14 +25,17 @@ import {
 } from './release-lib.mjs';
 import { fetchNodeRuntime, PINNED_NODE_VERSION } from './node-runtime.mjs';
 import { collectNpmRuntimePackages } from './release-inventory.mjs';
+import { scanFileForSecrets } from './secret-scan.mjs';
 
 const args = process.argv.slice(2);
 const all = args.includes('--all');
 const finalizeOnly = args.includes('--finalize-only');
+const allowUnsignedDarwin = args.includes('--allow-unsigned-darwin');
 const requestedTargets = [];
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--target' && args[i + 1]) requestedTargets.push(args[++i]);
 }
+let unsignedDarwinBuilt = false;
 
 const distDir = path.join(ROOT, 'dist');
 const workRoot = path.join(ROOT, '.cache', 'pack-binary-work');
@@ -60,7 +63,13 @@ function buildHelper(target, workDir) {
 function signDarwin(file, target) {
   if (target.platform !== 'darwin') return;
   if (process.platform !== 'darwin') {
-    console.warn(`[pack-binary] skipping ad-hoc codesign for ${target.label} on non-macOS host`);
+    if (!allowUnsignedDarwin) {
+      throw new Error(
+        `cannot ad-hoc sign ${target.label} on ${process.platform}; build macOS targets natively on macOS or pass --allow-unsigned-darwin for a development-only unsigned build`,
+      );
+    }
+    unsignedDarwinBuilt = true;
+    console.warn(`[pack-binary] development-only unsigned build for ${target.label} on non-macOS host`);
     return;
   }
   execFileSync('codesign', ['--force', '--sign', '-', file], { stdio: 'pipe' });
@@ -90,6 +99,8 @@ async function createVfsArchive(target, helperPath, manifest, workDir) {
   entries.push([helperPath, `helper/${target.exe}`]);
   walkFiles(path.join(ROOT, 'packages', 'nvim'), 'plugin', entries);
   runtimeNodeModuleEntries(entries);
+  scanFileForSecrets(path.join(SERVER_PACKAGE_DIR, 'dist', 'cli.js'), 'packages/language-server/dist/cli.js');
+  for (const [sourcePath, archivePath] of entries) scanFileForSecrets(sourcePath, archivePath);
   await pipeline(zipFiles(entries), createWriteStream(zipPath));
   return zipPath;
 }
@@ -97,6 +108,9 @@ async function createVfsArchive(target, helperPath, manifest, workDir) {
 export async function buildBinaryTarget(label) {
   const target = TARGETS.find((candidate) => candidate.label === label);
   if (!target) throw new Error(`unsupported target label: ${label}`);
+  if (process.version !== `v${PINNED_NODE_VERSION}`) {
+    throw new Error(`building SEA executables requires Node v${PINNED_NODE_VERSION}; running ${process.version}`);
+  }
   const version = assertManifests();
   const assetName = binaryExecutableName(version, target);
   const workDir = path.join(workRoot, label);
@@ -191,6 +205,10 @@ async function main() {
   }
   const version = getReleaseVersion();
   const assets = expectedBinaryReleaseAssets(version);
+  if (unsignedDarwinBuilt) {
+    console.warn('[pack-binary] skipping release metadata finalization because unsigned Darwin development artifacts were built');
+    return;
+  }
   if (targets.length === TARGETS.length && assets.executables.every((name) => fs.existsSync(path.join(distDir, name)))) {
     finalizeBinaryRelease();
   }

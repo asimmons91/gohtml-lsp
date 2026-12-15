@@ -13,9 +13,10 @@ V1.1 single-binary release of gohtml-lsp `{{VERSION}}` for Go `html/template` ed
 - V1 tarball/`npm install` installation is retired in V1.1. Download one `gohtml-lsp-{{VERSION}}-<platform>-<arch>[.exe]` executable for your OS/arch instead of installing `@gohtml/*` tarballs with npm.
 - **No Node/npm install is required by end users.** The executable embeds stock Node 26 LTS (`{{NODE_VERSION}}`); source development still uses Node 26.13.1+/npm.
 - End users are assumed to have **Go 1.25–1.27** and **`gopls`** installed for regular `.go` file tooling. Missing/unsupported Go or gopls degrades with health diagnostics, not an automatic install.
-- `packages/nvim` is embedded in the executable; run `./gohtml-lsp --extract-plugin <dir>` (or `gohtml-lsp.exe --extract-plugin <dir>`) and add that directory to Neovim's `runtimepath` with manual `require('gohtml').setup({...})` / `cmd = { '/abs/path/to/gohtml-lsp[.exe]', '--stdio' }` setup.
+- `packages/nvim` is embedded in the executable; run `./gohtml-lsp --extract-plugin <dir>` (or `gohtml-lsp.exe --extract-plugin <dir>`) and add that directory to Neovim's `runtimepath` with manual `require('gohtml').setup({...})` / `cmd = { '/abs/path/to/gohtml-lsp[.exe]', '--stdio' }` setup. Extraction also writes the project `LICENSE` alongside the plugin tree.
 - The `.gohtml-lsp.json` config schema, precedence, `.html` opt-in, opt-in formatting, diagnostics defaults, and all V1 feature behavior are unchanged. Public npm, Mason registry, and upstream nvim-lspconfig packages remain deferred.
-- The embedded helper is extracted to a user cache keyed by app version/target/helper hash; `helper.path`/`GOHTML_HELPER_BIN` overrides and `GOHTML_CACHE_DIR` are supported.
+- The embedded helper is extracted to a user cache keyed by app version/target/helper hash: `$XDG_CACHE_HOME/gohtml-lsp/...` (default `~/.cache/gohtml-lsp/...`) on Linux, `~/Library/Caches/gohtml-lsp/...` on macOS, and `%LOCALAPPDATA%\gohtml-lsp\...` on Windows. `helper.path`/`GOHTML_HELPER_BIN` overrides and `GOHTML_CACHE_DIR` are supported.
+- **Cache and uninstall:** to clear cached helpers or uninstall, remove the executable, the extracted plugin directory, and the `gohtml-lsp` cache directory (`~/.cache/gohtml-lsp`, `~/Library/Caches/gohtml-lsp`, or `%LOCALAPPDATA%\gohtml-lsp`; or the `GOHTML_CACHE_DIR` override). Stale version cache directories are pruned automatically on upgrade.
 
 ## Installation
 
@@ -86,7 +87,7 @@ gh attestation verify gohtml-lsp-{{VERSION}}-linux-x64 --repo {{REPOSITORY}} --s
 
 ## License, SBOM, and notices
 
-- Project license: MIT (`LICENSE`).
+- Project license: MIT (the root `LICENSE` is embedded in each executable, extracted with the plugin, and reproduced in `THIRD_PARTY_NOTICES.md`).
 - SBOM: `{{SBOM}}` (CycloneDX 1.5 JSON) including the embedded Node.js runtime component, runtime npm dependencies, Go modules/helper, escaping fork, and plugin component.
-- Third-party notices: `THIRD_PARTY_NOTICES.md` including Node.js runtime license/notices, runtime npm dependency texts/attributions, Go modules, escaping fork BSD attribution, and plugin notices.
+- Third-party notices: `THIRD_PARTY_NOTICES.md` including the MIT project license, Node.js runtime license/notices, runtime npm dependency texts/attributions, Go modules, escaping fork BSD attribution, and plugin notices.
 - Release artifacts include the Go `html/template` escaping analyzer fork under its BSD-3-Clause license and notice; the analyzer is analysis-only and never executes templates or user functions.

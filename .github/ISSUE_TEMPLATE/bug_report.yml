@@ -18,11 +18,9 @@ body:
   - type: input
     id: node_version
     attributes:
-      label: Node version
-      description: Output of `node --version`
-      placeholder: v26.13.1
-    validations:
-      required: true
+      label: Embedded Node runtime (or source Node version)
+      description: Standalone executable users should paste the embedded Node version from `gohtml-lsp --print-manifest`; source-checkout users can run `node --version`.
+      placeholder: 26.13.1 (from --print-manifest)
   - type: input
     id: go_version
     attributes:

@@ -8,4 +8,4 @@ contact_links:
     about: Check supported OS/arch, Node, Go, Neovim, and gopls expectations.
   - name: Known limitations
     url: https://github.com/asimmons91/gohtml-lsp/blob/main/docs/known-limitations.md
-    about: Review documented V1 limitations before filing an issue.
+    about: Review documented V1.1 limitations before filing an issue.

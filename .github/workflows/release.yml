@@ -178,6 +178,9 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Restore Unix executable modes after artifact download
+        run: find dist -maxdepth 1 -type f -name 'gohtml-lsp-*' ! -name '*.exe' -exec chmod +x {} +
+
       - run: npm run pack:binary:finalize
       - run: npm run verify:binary -- --metadata-only
 
@@ -225,6 +228,12 @@ jobs:
         with:
           go-version: '1.27.4'
 
+      - name: Install gopls
+        shell: bash
+        run: |
+          go install golang.org/x/tools/gopls@v0.25.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
       - name: Setup Neovim (Linux/macOS/Windows x64)
         if: matrix.label != 'win32-arm64'
         uses: rhysd/action-setup-vim@v1
@@ -248,11 +257,88 @@ jobs:
           name: release-assets
           path: dist
 
+      - name: Restore Unix executable modes after artifact download
+        if: runner.os != 'Windows'
+        shell: bash
+        run: find dist -maxdepth 1 -type f -name 'gohtml-lsp-*' ! -name '*.exe' -exec chmod +x {} +
+
       - run: npm ci
-      - run: npm run test:binary -- --target ${{ matrix.label }}
+      - run: npm run test:binary -- --target ${{ matrix.label }} --report binary-report-${{ matrix.label }}.json
+      - name: Record binary verification measurements
+        if: always()
+        run: node scripts/binary-report-summary.mjs binary-report-${{ matrix.label }}.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: binary-report-${{ matrix.label }}
+          path: binary-report-${{ matrix.label }}.json
+          if-no-files-found: ignore
+
+  binary-compat:
+    name: binary-compat (go ${{ matrix.go }}, nvim ${{ matrix.neovim }})
+    needs: finalize
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - go: '1.25.x'
+            neovim: 'v0.11.0'
+          - go: '1.26.x'
+            neovim: 'v0.12.0'
+          - go: '1.27.x'
+            neovim: 'v0.13.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.1'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go }}
+
+      - name: Install gopls
+        shell: bash
+        run: |
+          go install golang.org/x/tools/gopls@v0.25.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: ${{ matrix.neovim }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-assets
+          path: dist
+
+      - name: Restore Unix executable modes after artifact download
+        run: find dist -maxdepth 1 -type f -name 'gohtml-lsp-*' ! -name '*.exe' -exec chmod +x {} +
+
+      - run: npm ci
+      - run: npm run test:binary -- --target linux-x64 --report binary-report-linux-x64-go${{ matrix.go }}-nvim${{ matrix.neovim }}.json
+      - name: Record binary verification measurements
+        if: always()
+        run: node scripts/binary-report-summary.mjs binary-report-linux-x64-go${{ matrix.go }}-nvim${{ matrix.neovim }}.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: binary-report-linux-x64-go${{ matrix.go }}-nvim${{ matrix.neovim }}
+          path: binary-report-linux-x64-go${{ matrix.go }}-nvim${{ matrix.neovim }}.json
+          if-no-files-found: ignore
 
   publish:
-    needs: [validate, finalize, clean-install]
+    needs: [validate, finalize, clean-install, binary-compat]
     runs-on: ubuntu-latest
     permissions:
       contents: write

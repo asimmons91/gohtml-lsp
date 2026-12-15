@@ -27,7 +27,7 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: OS/arch, Node, Go, Neovim, and gohtml-lsp version
+      description: OS/arch, gohtml-lsp executable version and embedded Node runtime, Go, gopls, and Neovim versions
       placeholder: Linux x64, gohtml-lsp 1.1.0 (embedded Node 26.13.1), Go 1.27.4, gopls v0.25.0, Neovim 0.13.0
   - type: checkboxes
     id: checks

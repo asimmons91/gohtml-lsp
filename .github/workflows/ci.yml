@@ -185,6 +185,12 @@ jobs:
         with:
           go-version: '1.27.4'
 
+      - name: Install gopls
+        shell: bash
+        run: |
+          go install golang.org/x/tools/gopls@v0.25.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
       - name: Setup Neovim (Linux/macOS/Windows x64)
         if: matrix.label != 'win32-arm64'
         uses: rhysd/action-setup-vim@v1
@@ -211,4 +217,65 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: node --no-warnings scripts/pack-binary.mjs --target ${{ matrix.label }}
-      - run: npm run test:binary -- --target ${{ matrix.label }}
+      - run: npm run test:binary -- --target ${{ matrix.label }} --report binary-report-${{ matrix.label }}.json
+      - name: Record binary verification measurements
+        if: always()
+        run: node scripts/binary-report-summary.mjs binary-report-${{ matrix.label }}.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: binary-report-${{ matrix.label }}
+          path: binary-report-${{ matrix.label }}.json
+          if-no-files-found: ignore
+
+  binary-compat:
+    name: binary-compat (go ${{ matrix.go }}, nvim ${{ matrix.neovim }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - go: '1.25.x'
+            neovim: 'v0.11.0'
+          - go: '1.26.x'
+            neovim: 'v0.12.0'
+          - go: '1.27.x'
+            neovim: 'v0.13.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.1'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go }}
+
+      - name: Install gopls
+        shell: bash
+        run: |
+          go install golang.org/x/tools/gopls@v0.25.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: ${{ matrix.neovim }}
+
+      - run: npm ci
+      - run: npm run build
+      - run: node --no-warnings scripts/pack-binary.mjs --target linux-x64
+      - run: npm run test:binary -- --target linux-x64 --report binary-report-go${{ matrix.go }}-nvim${{ matrix.neovim }}.json
+      - name: Record binary verification measurements
+        if: always()
+        run: node scripts/binary-report-summary.mjs binary-report-go${{ matrix.go }}-nvim${{ matrix.neovim }}.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: binary-report-go${{ matrix.go }}-nvim${{ matrix.neovim }}
+          path: binary-report-go${{ matrix.go }}-nvim${{ matrix.neovim }}.json
+          if-no-files-found: ignore

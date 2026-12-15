@@ -314,10 +314,10 @@ function M.run(overrides)
     decoded, config_read_err = read_json(config_file)
   end
 
-  -- Packaged single-binary runtime/helper detection
+  -- Packaged single-binary runtime detection. Only treat a command as packaged
+  -- when --print-manifest reports an embedded packaged manifest.
   local server_exe = packaged_server_executable(cmd)
   local binary_manifest = read_packaged_manifest(server_exe)
-  local embedded_helper_path = read_packaged_helper_path(server_exe)
   if binary_manifest then
     add('ok', 'Embedded runtime: gohtml-lsp ' .. tostring(binary_manifest.version) .. ' (' .. tostring(binary_manifest.target) .. '), Node ' .. tostring(binary_manifest.nodeVersion))
   end
@@ -353,21 +353,6 @@ function M.run(overrides)
     add('warn', 'gopls was not found on PATH', 'Install gopls separately for ordinary .go files')
   end
 
-  -- Packaged/embedded/optional platform helper selection
-  local platform_helper = embedded_helper_path
-  if platform_helper then
-    add('ok', 'Embedded helper binary available: ' .. platform_helper)
-  else
-    platform_helper = find_platform_helper(cmd)
-    if platform_helper then
-      add('ok', 'Packaged helper binary available: ' .. platform_helper)
-    elseif server_exe then
-      add('error', 'Embedded helper extraction failed', 'Run the executable with --print-helper-path for details; semantic features may degrade')
-    else
-      add('warn', 'No packaged/optional platform helper found near the server', 'Using configured helper_path/env/PATH or go install fallback')
-    end
-  end
-
   -- Helper binary + initialize handshake. Match the server order:
   -- project config helper.path > GOHTML_HELPER_BIN/plugin helper_path > packaged helper > PATH.
   local helper = nil
@@ -378,6 +363,28 @@ function M.run(overrides)
   end
   if not helper or helper == '' then helper = opts.helper_path end
   if not helper or helper == '' then helper = vim.env.GOHTML_HELPER_BIN end
+
+  -- Only probe embedded/packaged helper locations when no explicit override is configured.
+  local platform_helper = nil
+  if not helper or helper == '' then
+    if binary_manifest then
+      local embedded_helper_path = read_packaged_helper_path(server_exe)
+      platform_helper = embedded_helper_path
+      if platform_helper then
+        add('ok', 'Embedded helper binary available: ' .. platform_helper)
+      else
+        add('error', 'Embedded helper extraction failed', 'Run the executable with --print-helper-path for details; semantic features may degrade')
+      end
+    else
+      platform_helper = find_platform_helper(cmd)
+      if platform_helper then
+        add('ok', 'Packaged helper binary available: ' .. platform_helper)
+      else
+        add('warn', 'No packaged/optional platform helper found near the server', 'Using configured helper_path/env/PATH or go install fallback')
+      end
+    end
+  end
+
   if not helper or helper == '' then helper = platform_helper end
   if not helper or helper == '' then helper = vim.fn.exepath('gohtml-go-helper') end
   if not helper or helper == '' then

@@ -460,6 +460,33 @@ local function main()
   assert_true(find_item(no_node, 'warn', 'go was not found') ~= nil, 'health: missing go not reported as WARN: ' .. vim.inspect(no_node))
   assert_true(find_item(no_node, 'warn', 'gopls was not found') ~= nil, 'health: missing gopls not reported as WARN: ' .. vim.inspect(no_node))
 
+  -- A non-node executable without a packaged manifest (e.g. a source gohtml-lsp
+  -- wrapper) must not be classified as an embedded binary or report embedded errors.
+  if vim.fn.has('win32') == 0 then
+    local wrapper_dir = vim.fn.tempname()
+    vim.fn.mkdir(wrapper_dir, 'p')
+    local wrapper = wrapper_dir .. '/gohtml-lsp'
+    vim.fn.writefile({
+      '#!/bin/sh',
+      'if [ "$1" = "--print-manifest" ]; then',
+      '  printf \'%s\\n\' \'{"version":"1.1.0","target":"linux-x64","packaged":false}\'',
+      '  exit 0',
+      'fi',
+      'exit 0',
+    }, wrapper)
+    vim.fn.setfperm(wrapper, 'rwxr-xr-x')
+    local source_cmd_health = health.run({ root_dir = html_project_dir, helper_path = helper_bin, cmd = { wrapper, '--stdio' } })
+    vim.fn.delete(wrapper_dir, 'rf')
+    assert_true(find_item(source_cmd_health, 'ok', 'Embedded runtime:') == nil,
+      'health: source wrapper misclassified as packaged runtime: ' .. vim.inspect(source_cmd_health))
+    assert_true(find_item(source_cmd_health, 'ok', 'Embedded helper binary available') == nil,
+      'health: source wrapper reported embedded helper: ' .. vim.inspect(source_cmd_health))
+    assert_true(find_item(source_cmd_health, 'error', 'Embedded helper extraction failed') == nil,
+      'health: source wrapper reported embedded extraction error: ' .. vim.inspect(source_cmd_health))
+    assert_true(find_item(source_cmd_health, 'ok', 'Go helper handshake succeeded') ~= nil,
+      'health: source wrapper helper handshake missing: ' .. vim.inspect(source_cmd_health))
+  end
+
   local bad_helper = vim.fn.tempname()
   vim.fn.writefile({ 'not an executable helper' }, bad_helper)
   local bad_handshake = health.run({ root_dir = html_project_dir, helper_path = bad_helper })

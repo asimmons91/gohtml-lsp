@@ -96,7 +96,7 @@ gohtml-lsp --print-manifest
 ```
 
 - `--stdio` / `--config` are used by editors.
-- `--extract-plugin DIR` extracts the embedded Neovim plugin files.
+- `--extract-plugin DIR` extracts the embedded Neovim plugin files plus the project `LICENSE`.
 - `--print-helper-path` extracts/reuses the embedded Go helper and prints its cache path.
 - `--print-manifest` prints embedded app/runtime/helper metadata JSON.
 - `--version` reports the V1.1 app version.

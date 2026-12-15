@@ -9,8 +9,8 @@ This checklist is gate-driven; there is no fixed release date or soak duration. 
 - [ ] Confirm release version/tag: `v1.1.0-rc.N` for a candidate or `v1.1.0` for final; the tag version MUST match every workspace/package manifest and `package-lock.json`.
 - [ ] Set version with `npm run version:set -- <version>` and regenerate notices (`npm run generate:notices`); commit the version/notices update.
 - [ ] Run `npm run check:licenses`, `npm run check:notices`, `npm run check:security`, `npm run test:all`, `npm run test:pack` (source/dev), and `npm run perf:measure`; record results/performance numbers.
-- [ ] Build and verify canonical binaries on all six native targets (`node --no-warnings scripts/pack-binary.mjs --target <label>` + `npm run test:binary -- --target <label>`), then `npm run pack:binary:finalize` and `npm run test:binary -- --metadata-only`; confirm SHA256SUMS, SBOM (Node runtime/npm/Go/plugin components), notices, and release notes.
-- [ ] Verify macOS ad-hoc signatures (`codesign --verify --strict` on executable and extracted helper), Unix executable modes, and no-Node/no-npm clean-install behavior with Go 1.25–1.27 + `gopls` present.
+- [ ] Build and verify canonical binaries on all six native targets (`node --no-warnings scripts/pack-binary.mjs --target <label>` + `npm run test:binary -- --target <label>`), then `npm run pack:binary:finalize` and `npm run test:binary -- --metadata-only`; confirm pinned Node archive/binary checksums, SHA256SUMS, SBOM (Node runtime/npm/Go/plugin components), notices (project MIT license, Node runtime, runtime npm third-party notices, Go `PATENTS`), and release notes.
+- [ ] Verify macOS ad-hoc signatures (`codesign --verify --strict` on executable and extracted helper), Unix executable modes, and no-Node/no-npm clean-install behavior with Go 1.25–1.27 + `gopls` present, including packaged regression suites and binary verification measurements (cold/warm startup, first helper extraction, RSS, size) recorded per target.
 - [ ] Open/merge the version-bump PR through the repository review workflow; confirm `main` is green after merge.
 - [ ] Confirm the tag does not already exist and no GitHub Release/draft exists for it (workflow rejects duplicate/overwritten releases).
 
@@ -24,7 +24,7 @@ This checklist is gate-driven; there is no fixed release date or soak duration. 
   - [ ] `gh attestation verify <asset> --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/release.yml --source-ref refs/tags/<tag>` succeeds for release assets.
   - [ ] All six exact executable names, `SHA256SUMS`, `gohtml-lsp-<version>.cdx.json`, and `THIRD_PARTY_NOTICES.md` are present/versioned.
   - [ ] SBOM parses as CycloneDX 1.5 JSON and includes embedded Node.js 26.13.1, server npm dependencies, Go modules, escaping fork, helper, and plugin components.
-  - [ ] Release notes include summary/changes, migration/breaking notes (tarball retirement, plugin extraction, Go/gopls prerequisite), install commands/asset links, compatibility matrix summary, known limitations, checksum/attestation instructions, signing caveats, and SBOM/notices links.
+  - [ ] Release notes include summary/changes, migration/breaking notes (tarball retirement, plugin extraction, Go/gopls prerequisite, embedded helper cache paths and cache/uninstall guidance), install commands/asset links, compatibility matrix summary, known limitations, checksum/attestation instructions, signing caveats, and SBOM/notices links.
 - [ ] Run `npm run corpus:scan` against frozen corpus revisions and record results against Phase 2 baseline (no new diagnostics/false positives).
 - [ ] Run packaged-executable LSP/Neovim smoke on each target with no Node/npm on PATH, no helper tarball/package, and plugin/helper extraction/cache checks.
 

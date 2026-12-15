@@ -19,6 +19,8 @@ import {
   verifyChecksumManifest,
 } from '../../../scripts/release-lib.mjs';
 import { checkLicenseInventory, collectReleaseInventory } from '../../../scripts/release-inventory.mjs';
+import { expectedNodeBinarySha256 } from '../../../scripts/node-runtime.mjs';
+import { assertNoSecrets, findSecretInText } from '../../../scripts/secret-scan.mjs';
 import { buildSbom, validateSbom } from '../../../scripts/generate-sbom.mjs';
 import { generateNotices } from '../../../scripts/generate-notices.mjs';
 import { generateReleaseNotes, validateReleaseNotes } from '../../../scripts/generate-release-notes.mjs';
@@ -71,21 +73,26 @@ test('package validation rejects bundled helpers, wrong metadata, and missing pl
   const version = assertManifests();
   const wrongVersion = version === '0.1.0' ? '0.2.0' : '0.1.0';
   const serverManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', 'language-server', 'package.json'), 'utf8'));
-  assert.deepEqual(validateServerPackage(serverManifest, version, ['README.md', 'package.json', 'dist/cli.js']), []);
+  const validServerFiles = ['LICENSE', 'README.md', 'package.json', 'dist/cli.js'];
+  assert.deepEqual(validateServerPackage(serverManifest, version, validServerFiles), []);
+  assert.match(
+    validateServerPackage(serverManifest, version, ['README.md', 'package.json', 'dist/cli.js']).join('\n'),
+    /server tarball is missing LICENSE/,
+  );
   assert.match(
     validateServerPackage(serverManifest, version, ['bin/linux-x64/gohtml-go-helper', 'dist/cli.js.map']).join('\n'),
     /must not bundle platform helper.*bin\/linux-x64\/gohtml-go-helper[\s\S]*source maps.*dist\/cli\.js\.map/,
   );
   assert.match(
-    validateServerPackage(serverManifest, version, ['README.md', 'package.json', 'dist/cli.js', 'test/evil.js']).join('\n'),
+    validateServerPackage(serverManifest, version, [...validServerFiles, 'test/evil.js']).join('\n'),
     /disallowed file: test\/evil\.js/,
   );
   assert.match(
-    validateServerPackage({ ...serverManifest, bin: { 'gohtml-lsp': 'dist/other.js' } }, version, ['README.md', 'package.json', 'dist/cli.js']).join('\n'),
+    validateServerPackage({ ...serverManifest, bin: { 'gohtml-lsp': 'dist/other.js' } }, version, validServerFiles).join('\n'),
     /bin\.gohtml-lsp must be dist\/cli\.js/,
   );
   assert.match(
-    validateServerPackage({ ...serverManifest, version: wrongVersion }, version, ['README.md', 'package.json', 'dist/cli.js']).join('\n'),
+    validateServerPackage({ ...serverManifest, version: wrongVersion }, version, validServerFiles).join('\n'),
     new RegExp(`server package version must be ${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
   );
 
@@ -109,6 +116,23 @@ test('package validation rejects bundled helpers, wrong metadata, and missing pl
     validateHelperPackage({ ...helperManifest, name: '@gohtml/helper-linux-arm64' }, linux, version, validHelperFiles).join('\n'),
     /name must be @gohtml\/helper-linux-x64/,
   );
+});
+
+test('pinned Node runtime checksums include archive and binary hashes for all six targets', () => {
+  const hashes = new Set<string>();
+  for (const target of TARGETS) {
+    const hash = expectedNodeBinarySha256(target.label);
+    assert.match(hash, /^[a-f0-9]{64}$/);
+    hashes.add(hash);
+  }
+  assert.equal(hashes.size, TARGETS.length);
+});
+
+test('secret scanner rejects tokens and assigned secrets in embedded payloads', () => {
+  assert.equal(findSecretInText('clean', 'nothing sensitive here'), null);
+  assert.match(findSecretInText('token', `ghp_${'a'.repeat(24)}`) ?? '', /GitHub token/);
+  assert.match(findSecretInText('secret', 'AWS_SECRET_ACCESS_KEY="super-secret-value"') ?? '', /assigned secret/);
+  assert.throws(() => assertNoSecrets('private key', '-----BEGIN OPENSSH PRIVATE KEY-----'), /private key/);
 });
 
 test('checksum manifest validation rejects tampering, missing files, duplicates, and unsafe paths', () => {
@@ -144,6 +168,7 @@ test('SBOM, license inventory, notices, and release notes cover all shipped runt
   assert.deepEqual(checkLicenseInventory(inventory), []);
   assert.equal(inventory.nodeRuntime.version, '26.13.1');
   const notices = generateNotices(version);
+  const rootLicenseText = fs.readFileSync(path.join(ROOT, 'LICENSE'), 'utf8').trim();
   assert.match(notices, /@gohtml\/language-server/);
   assert.match(notices, /@gohtml\/helper-linux-x64/);
   assert.match(notices, /gohtml-lsp-neovim-plugin/);
@@ -151,9 +176,18 @@ test('SBOM, license inventory, notices, and release notes cover all shipped runt
   assert.match(notices, /go-html-template-escaping-fork/);
   assert.match(notices, /BSD-3-Clause/);
   assert.match(notices, /Copyright \(c\) Microsoft Corporation/);
+  assert.match(notices, /## Project license \(MIT\)/);
+  assert.ok(notices.includes(rootLicenseText), 'notices must include the full project MIT license text');
   assert.match(notices, /## Embedded Node\.js runtime/);
   assert.match(notices, /Component: `node@26\.13\.1` \(MIT\)/);
   assert.match(notices, /Node\.js is licensed for use as follows/);
+  assert.match(notices, /##### ThirdPartyNoticeText\.txt/);
+  assert.match(notices, /##### thirdpartynotices\.txt/);
+  assert.match(notices, /##### PATENTS/);
+  const typescriptPackage = inventory.npmPackages.find((pkg) => pkg.name === 'typescript');
+  assert.ok(typescriptPackage?.noticeFiles?.some((notice) => notice.file === 'ThirdPartyNoticeText.txt'));
+  const toolsModule = inventory.goModules.find((mod) => mod.path === 'golang.org/x/tools');
+  assert.ok(toolsModule?.noticeFiles?.some((notice) => notice.file === 'PATENTS'));
   assert.ok(!notices.includes('no standalone LICENSE file was shipped'), 'notices must contain real license text, not placeholders');
 
   const sbom = buildSbom(version, inventory);
@@ -209,11 +243,21 @@ test('SBOM, license inventory, notices, and release notes cover all shipped runt
   assert.match(notes, new RegExp(`gohtml-lsp-${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-linux-x64`));
   assert.match(notes, /--extract-plugin/);
   assert.match(notes, /embedded Node\.js runtime/);
+  assert.match(notes, /Project license|MIT/);
   assert.match(notes, /fix: test release notes/);
   assert.match(notes, /Known limitations/);
   assert.match(notes, /gh attestation verify/);
+  assert.match(notes, /XDG_CACHE_HOME\/gohtml-lsp/);
+  assert.match(notes, /Library\/Caches\/gohtml-lsp/);
+  assert.match(notes, /LOCALAPPDATA.*gohtml-lsp/);
+  assert.match(notes, /GOHTML_CACHE_DIR/);
+  assert.match(notes, /uninstall/i);
   assert.ok(!notes.includes('gohtml-language-server-'), 'release notes must not advertise retired tarball assets');
   assert.match(validateReleaseNotes(notes.replace('## Installation', '## Setup'), version).join('\n'), /missing required content: ## Installation/);
+  assert.match(
+    validateReleaseNotes(notes.split('Library/Caches/gohtml-lsp').join('Library/Caches/removed'), version).join('\n'),
+    /missing required content: Library\/Caches\/gohtml-lsp/,
+  );
 });
 
 test('V1.1 documentation reflects single-binary distribution, plugin extraction, migration, and workspace trust', () => {
@@ -287,8 +331,16 @@ test('binary release and CI workflows enforce build matrix, canonical clean-inst
   assert.match(release, /verify:binary -- --metadata-only/);
   assert.match(release, /clean-install canonical/);
   assert.match(release, /expectedBinaryReleaseAssets/);
-  assert.equal((release.match(/uses: actions\/checkout@v4/g) ?? []).length, 5);
-  assert.equal((release.match(/persist-credentials: false/g) ?? []).length, 5);
+  assert.match(release, /Restore Unix executable modes after artifact download/);
+  assert.match(release, /find dist -maxdepth 1 -type f -name 'gohtml-lsp-\*' ! -name '\*\.exe' -exec chmod \+x/);
+  assert.match(release, /golang\.org\/x\/tools\/gopls@v0\.25\.0/);
+  assert.match(release, /binary-compat/);
+  assert.match(release, /go: '1\.25\.x'[\s\S]*go: '1\.26\.x'[\s\S]*go: '1\.27\.x'/);
+  assert.match(release, /neovim: 'v0\.11\.0'[\s\S]*neovim: 'v0\.12\.0'[\s\S]*neovim: 'v0\.13\.0'/);
+  assert.match(release, /--report binary-report-/);
+  assert.match(release, /binary-report-summary\.mjs/);
+  assert.equal((release.match(/uses: actions\/checkout@v4/g) ?? []).length, 6);
+  assert.equal((release.match(/persist-credentials: false/g) ?? []).length, 6);
 
   const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   assert.match(ci, /clean-install/);
@@ -296,9 +348,27 @@ test('binary release and CI workflows enforce build matrix, canonical clean-inst
   assert.match(ci, /nvim-win-arm64\.zip/);
   assert.match(ci, /pack-binary\.mjs --target/);
   assert.match(ci, /test:binary/);
+  assert.match(ci, /golang\.org\/x\/tools\/gopls@v0\.25\.0/);
+  assert.match(ci, /binary-compat/);
+  assert.match(ci, /go: '1\.25\.x'[\s\S]*go: '1\.26\.x'[\s\S]*go: '1\.27\.x'/);
+  assert.match(ci, /neovim: 'v0\.11\.0'[\s\S]*neovim: 'v0\.12\.0'[\s\S]*neovim: 'v0\.13\.0'/);
   assert.match(ci, /npm run corpus:scan/);
   assert.match(ci, /npm run perf:measure/);
   assert.match(ci, /v0\.12\.0/);
   assert.match(ci, /26\.13\.1/);
   assert.match(ci, /26\.x/);
+});
+
+test('issue templates collect V1.1 executable/runtime details without requiring a user Node install', () => {
+  const bug = fs.readFileSync(path.join(ROOT, '.github', 'ISSUE_TEMPLATE', 'bug_report.yml'), 'utf8');
+  assert.match(bug, /--print-manifest/);
+  assert.ok(!/Output of `node --version`/.test(bug), 'bug report must not require a user-installed Node runtime');
+  assert.match(bug, /gohtml-lsp version and executable target/i);
+  assert.match(bug, /embedded Node runtime/i);
+  assert.match(bug, /--extract-plugin|--print-helper-path/);
+  const feature = fs.readFileSync(path.join(ROOT, '.github', 'ISSUE_TEMPLATE', 'feature_request.yml'), 'utf8');
+  assert.match(feature, /embedded Node/i);
+  assert.match(feature, /Go, gopls, (?:and )?Neovim|Go\/gopls\/Neovim/i);
+  const config = fs.readFileSync(path.join(ROOT, '.github', 'ISSUE_TEMPLATE', 'config.yml'), 'utf8');
+  assert.match(config, /V1\.1 limitations/);
 });

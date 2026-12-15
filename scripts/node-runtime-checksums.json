@@ -4,27 +4,33 @@
   "targets": {
     "linux-x64": {
       "archive": "node-v26.13.1-linux-x64.tar.gz",
-      "sha256": "518674de2b621728a5e4486f5fb3b7d2900bb3cc4aa97969edaa463db99f9778"
+      "sha256": "518674de2b621728a5e4486f5fb3b7d2900bb3cc4aa97969edaa463db99f9778",
+      "binarySha256": "d931c649850ffa7155b8ceffb400dc916ef325866e509cc52ae36e33e8fbb9a9"
     },
     "linux-arm64": {
       "archive": "node-v26.13.1-linux-arm64.tar.gz",
-      "sha256": "80a330b35415382878df18d41afbd106ea89bfb3be0087d6608e289a14c5cc7d"
+      "sha256": "80a330b35415382878df18d41afbd106ea89bfb3be0087d6608e289a14c5cc7d",
+      "binarySha256": "de21e5b6e081aa16f86413aeba8c77fac44670cb6fe2748cc7c00329e6e6aa3a"
     },
     "darwin-x64": {
       "archive": "node-v26.13.1-darwin-x64.tar.gz",
-      "sha256": "82bb96078a24ca50b9c9a38f2379e6be6d87171fcd400fc14c8934b3bce96e2f"
+      "sha256": "82bb96078a24ca50b9c9a38f2379e6be6d87171fcd400fc14c8934b3bce96e2f",
+      "binarySha256": "e85cb6dd5f916a2aa0d05a5874dcf7c69b1ebd7a5347d7ff912bb4d9339f5e23"
     },
     "darwin-arm64": {
       "archive": "node-v26.13.1-darwin-arm64.tar.gz",
-      "sha256": "aec2514ea1ceb2ba52455e9ec65986f6749a06dd759e5db2a72e6889668c9735"
+      "sha256": "aec2514ea1ceb2ba52455e9ec65986f6749a06dd759e5db2a72e6889668c9735",
+      "binarySha256": "266dec4dce3a6cdcf5cdc38722a00cf5ae6a12cc51068d2a227655bbb75751ec"
     },
     "win32-x64": {
       "archive": "node-v26.13.1-win-x64.zip",
-      "sha256": "e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7"
+      "sha256": "e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7",
+      "binarySha256": "f5109dc868ec38703ad8f305e0aceece717cb60d4889873f434017af4e96cccb"
     },
     "win32-arm64": {
       "archive": "node-v26.13.1-win-arm64.zip",
-      "sha256": "181ebe431b90787113a9e4fc80d38ce86d37888a353a0386de44d2872e48cb97"
+      "sha256": "181ebe431b90787113a9e4fc80d38ce86d37888a353a0386de44d2872e48cb97",
+      "binarySha256": "00edc356a01d7fe586beebe7519bb1acdff9dd62064ce4cf12ff1ed4a8d1810e"
     }
   }
 }

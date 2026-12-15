@@ -63,15 +63,64 @@ export function embeddedHelperCachePath(manifest: PackagedManifest): string {
   return path.join(helperCacheBaseDir(), manifest.version, manifest.target, manifest.helperSha256, manifest.helperName);
 }
 
+const CACHE_VERSION_RE = /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/;
+
 function pruneOldVersionCaches(manifest: PackagedManifest): void {
   const base = helperCacheBaseDir();
   try {
+    // Only touch directories that look like gohtml-lsp versions so a shared
+    // GOHTML_CACHE_DIR override cannot cause unrelated user data to be deleted.
     for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name === manifest.version) continue;
+      if (!CACHE_VERSION_RE.test(entry.name)) continue;
       fs.rmSync(path.join(base, entry.name), { recursive: true, force: true });
+    }
+    const versionDir = path.join(base, manifest.version);
+    for (const entry of fs.readdirSync(versionDir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === manifest.target) continue;
+      fs.rmSync(path.join(versionDir, entry.name), { recursive: true, force: true });
+    }
+    const targetDir = path.join(versionDir, manifest.target);
+    for (const entry of fs.readdirSync(targetDir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === manifest.helperSha256) continue;
+      fs.rmSync(path.join(targetDir, entry.name), { recursive: true, force: true });
     }
   } catch {
     // Best-effort cache pruning.
+  }
+}
+
+function acquireExtractionLock(lockPath: string): () => void {
+  const started = Date.now();
+  for (;;) {
+    try {
+      const fd = fs.openSync(lockPath, 'wx');
+      fs.writeSync(fd, `${process.pid}\n${Date.now()}\n`);
+      return () => {
+        try {
+          fs.closeSync(fd);
+        } catch {
+          // ignore close failures
+        }
+        try {
+          fs.rmSync(lockPath, { force: true });
+        } catch {
+          // ignore cleanup failures
+        }
+      };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      try {
+        const stat = fs.statSync(lockPath);
+        if (Date.now() - stat.mtimeMs > 10_000) fs.rmSync(lockPath, { force: true });
+      } catch {
+        // lock may have disappeared; retry immediately
+      }
+      if (Date.now() - started > 20_000) {
+        throw new Error('timed out waiting for helper extraction lock');
+      }
+      sleepSync(25);
+    }
   }
 }
 
@@ -113,7 +162,7 @@ export function resolveEmbeddedHelper(): EmbeddedHelperResult | undefined {
       }
     };
 
-    if (existingValid()) {
+    const markExecutable = () => {
       if (process.platform !== 'win32') {
         try {
           fs.chmodSync(finalPath, 0o755);
@@ -121,33 +170,49 @@ export function resolveEmbeddedHelper(): EmbeddedHelperResult | undefined {
           // best effort
         }
       }
+    };
+
+    if (existingValid()) {
+      markExecutable();
       return { path: finalPath };
     }
-    if (fs.existsSync(finalPath)) fs.rmSync(finalPath, { force: true });
 
+    const releaseLock = acquireExtractionLock(`${finalPath}.lock`);
     const tempPath = `${finalPath}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
-    fs.writeFileSync(tempPath, sourceBytes, { mode: 0o755 });
     try {
+      if (existingValid()) {
+        markExecutable();
+        return { path: finalPath };
+      }
+      fs.writeFileSync(tempPath, sourceBytes, { mode: 0o755 });
       if (process.platform !== 'win32') fs.chmodSync(tempPath, 0o755);
       if (sha256Buffer(fs.readFileSync(tempPath)) !== manifest.helperSha256) {
         throw new Error('extracted helper checksum mismatch');
       }
+
+      let installed = false;
       let lastError: unknown;
-      for (let attempt = 0; attempt < 6; attempt++) {
+      for (let attempt = 0; attempt < 8; attempt++) {
+        if (existingValid()) {
+          installed = true;
+          break;
+        }
         try {
+          // POSIX rename atomically replaces; Windows can fail when destination exists.
           fs.renameSync(tempPath, finalPath);
-          lastError = undefined;
+          installed = true;
           break;
         } catch (error) {
-          lastError = error;
           if (existingValid()) {
-            lastError = undefined;
+            installed = true;
             break;
           }
+          lastError = error;
           const code = (error as NodeJS.ErrnoException).code;
-          if ((code === 'EXDEV' || code === 'EPERM' || code === 'EBUSY' || code === 'EEXIST') && attempt < 5) {
+          if ((code === 'EXDEV' || code === 'EPERM' || code === 'EBUSY' || code === 'EEXIST' || code === 'EACCES') && attempt < 7) {
             try {
-              if (fs.existsSync(finalPath)) fs.rmSync(finalPath, { force: true });
+              // Re-check immediately before removing anything; only remove an invalid file.
+              if (fs.existsSync(finalPath) && !existingValid()) fs.rmSync(finalPath, { force: true });
             } catch {
               // retry after brief wait
             }
@@ -157,17 +222,19 @@ export function resolveEmbeddedHelper(): EmbeddedHelperResult | undefined {
           break;
         }
       }
-      if (lastError) throw lastError;
+      if (!installed) throw lastError ?? new Error('failed to install extracted helper');
+      if (!existingValid()) throw new Error('extracted helper verification failed');
+      markExecutable();
+      pruneOldVersionCaches(manifest);
+      return { path: finalPath };
     } finally {
       try {
         if (fs.existsSync(tempPath)) fs.rmSync(tempPath, { force: true });
       } catch {
         // ignore cleanup failure
       }
+      releaseLock();
     }
-    if (!existingValid()) throw new Error('extracted helper verification failed');
-    pruneOldVersionCaches(manifest);
-    return { path: finalPath };
   } catch (error) {
     const fallbackPath = manifest ? embeddedHelperCachePath(manifest) : path.join(helperCacheBaseDir(), 'gohtml-go-helper');
     return { path: fallbackPath, error: error instanceof Error ? error.message : String(error) };
@@ -184,6 +251,15 @@ function pluginRoot(): string {
   return path.resolve(here, '..', '..', '..', 'packages', 'nvim');
 }
 
+function projectLicenseSource(): string {
+  if (isSea()) {
+    const root = packagedRoot();
+    if (!root) throw new Error('packaged root unavailable');
+    return path.join(root, 'LICENSE');
+  }
+  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'LICENSE');
+}
+
 export function listEmbeddedPluginFiles(): string[] {
   const root = pluginRoot();
   const files: string[] = [];
@@ -196,10 +272,12 @@ export function listEmbeddedPluginFiles(): string[] {
     }
   };
   if (fs.existsSync(root)) walk(root, '');
+  if (!files.includes('LICENSE')) files.push('LICENSE');
   return files.sort();
 }
 
 export function readEmbeddedPluginFile(relativePath: string): Buffer {
+  if (relativePath === 'LICENSE') return fs.readFileSync(projectLicenseSource());
   return fs.readFileSync(path.join(pluginRoot(), ...relativePath.split('/')));
 }
 

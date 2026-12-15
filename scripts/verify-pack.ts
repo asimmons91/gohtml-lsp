@@ -30,6 +30,11 @@ try {
   if (!fs.existsSync(cli)) throw new Error('installed tarball is missing dist/cli.js');
   if (!fs.existsSync(packagedHelper)) throw new Error('installed tarball is missing the packaged helper binary');
   if (!fs.existsSync(optionalHelper)) throw new Error('installed optional platform package is missing its helper binary');
+  const installedLicense = path.join(installedRoot, 'LICENSE');
+  if (!fs.existsSync(installedLicense)) throw new Error('installed tarball is missing LICENSE');
+  if (!fs.readFileSync(installedLicense).equals(fs.readFileSync(path.join(root, 'LICENSE')))) {
+    throw new Error('installed tarball LICENSE differs from repository LICENSE');
+  }
   const serverManifest = JSON.parse(fs.readFileSync(path.join(installedRoot, 'package.json'), 'utf8'));
   if (!serverManifest.optionalDependencies || Object.keys(serverManifest.optionalDependencies).length !== 6) {
     throw new Error('language-server package.json is missing optionalDependencies platform metadata');

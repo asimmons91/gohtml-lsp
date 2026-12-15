@@ -17,25 +17,22 @@ import {
   sha256File,
   verifyChecksumManifest,
 } from './release-lib.mjs';
-import { PINNED_NODE_VERSION } from './node-runtime.mjs';
-import { checkLicenseInventory, collectReleaseInventory } from './release-inventory.mjs';
+import { PINNED_NODE_VERSION, expectedNodeBinarySha256 } from './node-runtime.mjs';
+import { checkLicenseInventory, collectNpmRuntimePackages, collectReleaseInventory } from './release-inventory.mjs';
 import { generateNotices } from './generate-notices.mjs';
 import { validateSbom } from './generate-sbom.mjs';
 import { validateReleaseNotes } from './generate-release-notes.mjs';
+import { scanDirectoryForSecrets, scanFileForSecrets } from './secret-scan.mjs';
 
 const args = process.argv.slice(2);
 const metadataOnly = args.includes('--metadata-only');
 let targetArg: string | undefined;
+let reportArg: string | undefined;
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--target' && args[i + 1]) targetArg = args[++i];
+  if (args[i] === '--report' && args[i + 1]) reportArg = args[++i];
 }
 const distDir = path.join(ROOT, 'dist');
-const SECRET_PATTERNS = [
-  { name: 'private key', re: /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/ },
-  { name: 'GitHub token', re: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/ },
-  { name: 'npm token', re: /\bnpm_[A-Za-z0-9]{30,}\b/ },
-  { name: 'AWS access key', re: /\bAKIA[0-9A-Z]{16}\b/ },
-];
 
 function ensure(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -53,6 +50,30 @@ function listFilesRecursive(dir: string, prefix = ''): string[] {
 
 function sha256Buffer(data: Buffer): string {
   return crypto.createHash('sha256').update(data).digest('hex');
+}
+
+function sampleProcessRssKB(pid: number | undefined): number | undefined {
+  if (!pid) return undefined;
+  try {
+    if (process.platform === 'win32') {
+      const out = execFileSync(
+        'powershell.exe',
+        ['-NoProfile', '-Command', `(Get-Process -Id ${pid}).WorkingSet64`],
+        { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] },
+      ).trim();
+      const value = Number(out);
+      return Number.isFinite(value) && value > 0 ? Math.round(value / 1024) : undefined;
+    }
+    const out = execFileSync('ps', ['-o', 'rss=', '-p', String(pid)], {
+      encoding: 'utf8',
+      timeout: 5000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    const value = Number(out.split(/\s+/)[0]);
+    return Number.isFinite(value) && value > 0 ? value : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function posAtEnd(text: string, needle: string, extra?: number): Position {
@@ -100,35 +121,61 @@ func main() {
   }
 }
 
-function sanitizedEnv(tempRoot: string, cacheDir: string): { env: NodeJS.ProcessEnv; sanitizedPath: string; shimDir: string } {
-  const shimDir = path.join(tempRoot, 'no-node-bin');
-  fs.mkdirSync(shimDir, { recursive: true });
-  if (process.platform === 'win32') {
-    for (const name of ['node.cmd', 'npm.cmd', 'npx.cmd']) {
-      fs.writeFileSync(path.join(shimDir, name), '@echo off\r\nexit /b 1\r\n');
-    }
-  } else {
-    for (const name of ['node', 'npm', 'npx']) {
-      const file = path.join(shimDir, name);
-      fs.writeFileSync(file, '#!/bin/sh\nexit 1\n');
-      fs.chmodSync(file, 0o755);
+function resolveOnPath(name: string): string | undefined {
+  for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
+    if (!dir) continue;
+    const candidate = path.join(dir, name);
+    try {
+      if (fs.statSync(candidate).isFile()) return candidate;
+    } catch {
+      // continue
     }
   }
-  const namesToHide = ['node', 'node.exe', 'npm', 'npm.cmd', 'npx', 'npx.cmd', 'gohtml-go-helper', 'gohtml-go-helper.exe'];
-  const keep = ['go', 'go.exe', 'nvim', 'nvim.exe', 'gopls', 'gopls.exe'];
-  const entries = (process.env.PATH ?? '').split(path.delimiter).filter((dir) => {
-    if (!dir) return false;
-    const hasHidden = namesToHide.some((name) => fs.existsSync(path.join(dir, name)));
-    if (!hasHidden) return true;
-    return keep.some((name) => fs.existsSync(path.join(dir, name)));
-  });
-  const sanitizedPath = [shimDir, ...entries].join(path.delimiter);
+  return undefined;
+}
+
+function sanitizedEnv(tempRoot: string, cacheDir: string): { env: NodeJS.ProcessEnv; sanitizedPath: string; allowedBinDir: string } {
+  const allowedBinDir = path.join(tempRoot, 'allowed-bin');
+  fs.mkdirSync(allowedBinDir, { recursive: true });
+  const keepNames = process.platform === 'win32' ? ['go.exe', 'nvim.exe', 'gopls.exe'] : ['go', 'nvim', 'gopls'];
+  for (const name of keepNames) {
+    const source = resolveOnPath(name);
+    if (!source) continue;
+    const destination = path.join(allowedBinDir, name);
+    try {
+      fs.symlinkSync(source, destination);
+    } catch {
+      fs.copyFileSync(source, destination);
+      if (process.platform !== 'win32') fs.chmodSync(destination, 0o755);
+    }
+  }
+  for (const hidden of ['node', 'node.exe', 'npm', 'npm.cmd', 'npx', 'npx.cmd', 'gohtml-go-helper', 'gohtml-go-helper.exe']) {
+    ensure(!fs.existsSync(path.join(allowedBinDir, hidden)), `sanitized PATH unexpectedly exposes ${hidden}`);
+  }
+  const sanitizedPath = allowedBinDir;
   const env: NodeJS.ProcessEnv = { ...process.env, PATH: sanitizedPath, GOHTML_CACHE_DIR: cacheDir };
   delete env.GOHTML_HELPER_BIN;
   delete env.GOHTML_LSP_SERVER;
   delete env.NODE_PATH;
   delete env.NODE_OPTIONS;
-  return { env, sanitizedPath, shimDir };
+  return { env, sanitizedPath, allowedBinDir };
+}
+
+function scanPackagingPayloadsForSecrets(): void {
+  const paths = [
+    path.join(ROOT, 'packages', 'language-server', 'dist', 'cli.js'),
+    path.join(ROOT, 'packages', 'language-server', 'package.json'),
+    path.join(ROOT, 'THIRD_PARTY_NOTICES.md'),
+    path.join(ROOT, 'LICENSE'),
+  ];
+  for (const file of paths) {
+    if (fs.existsSync(file)) scanFileForSecrets(file, path.relative(ROOT, file));
+  }
+  scanDirectoryForSecrets(path.join(ROOT, 'packages', 'nvim'), 'packages/nvim');
+  for (const pkg of collectNpmRuntimePackages()) {
+    const dir = path.join(ROOT, pkg.packagePath);
+    if (fs.existsSync(dir)) scanDirectoryForSecrets(dir, pkg.packagePath);
+  }
 }
 
 function runCapture(executable: string, args: string[], env: NodeJS.ProcessEnv, cwd: string) {
@@ -170,11 +217,11 @@ function verifyReleaseMetadata(version: string, assets: ReturnType<typeof expect
   const releaseNotes = fs.readFileSync(path.join(distDir, assets.releaseNotes), 'utf8');
   const notesErrors = validateReleaseNotes(releaseNotes, version);
   assert.deepEqual(notesErrors, [], `release notes validation failed: ${notesErrors.join('; ')}`);
-  for (const name of [assets.sbom, assets.notices, assets.releaseNotes, assets.checksums]) {
-    const text = fs.readFileSync(path.join(distDir, name), 'utf8');
-    for (const pattern of SECRET_PATTERNS) {
-      ensure(!pattern.re.test(text), `secret-like ${pattern.name} content found in ${name}`);
-    }
+  for (const name of [...assets.uploadable, assets.releaseNotes]) {
+    // The unmodified stock Node binary embeds PEM parser header literals; those
+    // are covered by the pinned Node checksum, while all text payloads are scanned in full.
+    const options = assets.executables.includes(name) ? { skipPatterns: ['private key'] } : {};
+    scanFileForSecrets(path.join(distDir, name), `dist/${name}`, options);
   }
   return {
     checksums: checksums.entries.length,
@@ -255,6 +302,11 @@ async function verifyLspSmoke(executable: string, tempRoot: string, env: NodeJS.
     cwd: fixtureDir,
     env: { ...env, GOHTML_HELPER_BIN: '' },
   });
+  let serverRssKB: number | undefined;
+  const sampleRss = () => {
+    const rss = sampleProcessRssKB(fixtureClient.pid);
+    if (rss && (!serverRssKB || rss > serverRssKB)) serverRssKB = rss;
+  };
   try {
     await fixtureClient.start(fixtureDir);
     fixtureClient.didOpen(fixtureUri, 'gotmpl', fixtureText);
@@ -263,6 +315,7 @@ async function verifyLspSmoke(executable: string, tempRoot: string, env: NodeJS.
     while (!cssLabels.includes('color') && Date.now() < cssDeadline) {
       const items = await fixtureClient.completion(fixtureUri, { line: styleLine + 2, character: 0 }, 5000);
       cssLabels = items.map((item) => item.label);
+      sampleRss();
       if (!cssLabels.includes('color')) await new Promise((resolve) => setTimeout(resolve, 100));
     }
     assert.ok(cssLabels.includes('color'), `binary LSP CSS completion missing color: ${JSON.stringify(cssLabels.slice(0, 20))}`);
@@ -272,15 +325,17 @@ async function verifyLspSmoke(executable: string, tempRoot: string, env: NodeJS.
     while (!tsLabels.includes('formatRole') && Date.now() < tsDeadline) {
       const items = await fixtureClient.completion(fixtureUri, tsPos, 5000);
       tsLabels = items.map((item) => item.label);
+      sampleRss();
       if (!tsLabels.includes('formatRole')) await new Promise((resolve) => setTimeout(resolve, 100));
     }
     assert.ok(tsLabels.includes('formatRole'), `binary LSP TypeScript completion missing formatRole: ${JSON.stringify(tsLabels.slice(0, 20))}`);
+    sampleRss();
   } finally {
     await fixtureClient.dispose();
   }
   const versionOut = execFileSync(executable, ['--version'], { cwd: projectDir, env, encoding: 'utf8' }).trim();
   assert.equal(versionOut, `gohtml-lsp ${version}`);
-  return { lspSmoke: true, browserServices: true };
+  return { lspSmoke: true, browserServices: true, serverRssKB };
 }
 
 async function verifyNeovimSmoke(
@@ -400,9 +455,87 @@ async function verifyDegradedNoHelper(executable: string, tempRoot: string, env:
   return { degradedNoHelper: true };
 }
 
+async function verifyPackagedRegression(executable: string, tempRoot: string): Promise<Record<string, unknown>> {
+  const regressionCache = path.join(tempRoot, 'regression-cache');
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    GOHTML_TEST_SERVER_BIN: executable,
+    GOHTML_CACHE_DIR: regressionCache,
+  };
+  delete env.GOHTML_HELPER_BIN;
+  delete env.GOHTML_LSP_SERVER;
+  const testFiles = ['lsp.test.ts', 'phase2.test.ts', 'acceptance.test.ts'].map((file) => path.join('packages', 'language-server', 'test', file));
+  const tsxCli = path.join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(process.execPath, [tsxCli, '--test', ...testFiles], {
+      cwd: ROOT,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => { stdout += chunk; });
+    child.stderr.on('data', (chunk: string) => { stderr += chunk; });
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error(`packaged binary regression suite timed out\nstdout:\n${stdout.slice(-4000)}\nstderr:\n${stderr.slice(-4000)}`));
+    }, 240_000);
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      if (code !== 0) {
+        reject(new Error(`packaged binary regression suite failed (${code})\nstdout:\n${stdout.slice(-6000)}\nstderr:\n${stderr.slice(-6000)}`));
+      } else resolve();
+    });
+  });
+  return { packagedRegression: true };
+}
+
+async function verifyConcurrentLspStarts(executable: string, tempRoot: string): Promise<Record<string, unknown>> {
+  const projectDir = path.join(tempRoot, 'concurrent-lsp-project');
+  writeProject(projectDir, { completionFile: true });
+  const page = path.join(projectDir, 'completion.gotmpl');
+  const uri = pathToFileURL(page).href;
+  const text = fs.readFileSync(page, 'utf8');
+  const cacheDir = path.join(tempRoot, 'concurrent-lsp-cache');
+  const env: NodeJS.ProcessEnv = { ...process.env, GOHTML_CACHE_DIR: cacheDir };
+  delete env.GOHTML_HELPER_BIN;
+  delete env.GOHTML_LSP_SERVER;
+  const makeClient = () => new LspTestClient({
+    serverEntry: '',
+    command: [executable, '--stdio'],
+    cwd: projectDir,
+    env,
+  });
+  const clients = [makeClient(), makeClient()];
+  try {
+    await Promise.all(clients.map((client) => client.start(projectDir)));
+    const pos = posAtEnd(text, '{{.User.}}', '{{.User.'.length);
+    await Promise.all(clients.map(async (client) => {
+      client.didOpen(uri, 'gotmpl', text);
+      let items: CompletionItem[] = [];
+      const deadline = Date.now() + 25_000;
+      while (!items.some((item) => item.label === 'Email') && Date.now() < deadline) {
+        items = await client.completion(uri, pos, 5000);
+        if (!items.some((item) => item.label === 'Email')) await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      assert.ok(items.some((item) => item.label === 'Email'), `concurrent LSP completion missing Email: ${JSON.stringify(items.map((item) => item.label))}`);
+    }));
+  } finally {
+    await Promise.all(clients.map((client) => client.dispose()));
+  }
+  return { concurrentLspStarts: true };
+}
+
 async function verifyTargetExecutable(target: (typeof TARGETS)[number], executable: string, version: string): Promise<Record<string, unknown>> {
   ensure(target.label === `${process.platform}-${process.arch}`, `cannot execute ${target.label} binary on ${process.platform}-${process.arch}`);
   if (target.platform !== 'win32') fs.accessSync(executable, fs.constants.X_OK);
+  scanFileForSecrets(executable, path.basename(executable), { skipPatterns: ['private key'] });
   const size = fs.statSync(executable).size;
   if (size > 150 * 1024 * 1024) {
     console.warn(`[verify-binary] ${path.basename(executable)} is ${(size / 1024 / 1024).toFixed(1)} MB (SHOULD target <=150 MB); record accepted size deviation`);
@@ -411,9 +544,21 @@ async function verifyTargetExecutable(target: (typeof TARGETS)[number], executab
   try {
     const cacheDir = path.join(tempRoot, 'cache');
     const { env } = sanitizedEnv(tempRoot, cacheDir);
-    const versionResult = runCapture(executable, ['--version'], env, tempRoot);
+    const startupEnv = { ...env, GOHTML_CACHE_DIR: path.join(tempRoot, 'startup-cache') };
+    const coldStart = performance.now();
+    const versionResult = runCapture(executable, ['--version'], startupEnv, tempRoot);
+    const coldStartupMs = Math.round(performance.now() - coldStart);
     assert.equal(versionResult.status, 0, versionResult.stderr);
     assert.equal(versionResult.stdout.trim(), `gohtml-lsp ${version}`);
+    const warmTimings: number[] = [];
+    for (let i = 0; i < 2; i++) {
+      const started = performance.now();
+      const warmResult = runCapture(executable, ['--version'], startupEnv, tempRoot);
+      const elapsed = performance.now() - started;
+      assert.equal(warmResult.status, 0, warmResult.stderr);
+      warmTimings.push(elapsed);
+    }
+    const warmStartupMs = Math.round(warmTimings.reduce((sum, value) => sum + value, 0) / warmTimings.length);
 
     const helpResult = runCapture(executable, ['--help'], env, tempRoot);
     assert.equal(helpResult.status, 0, helpResult.stderr);
@@ -427,7 +572,7 @@ async function verifyTargetExecutable(target: (typeof TARGETS)[number], executab
     assert.equal(manifest.version, version);
     assert.equal(manifest.target, target.label);
     assert.equal(manifest.nodeVersion, PINNED_NODE_VERSION);
-    assert.match(manifest.nodeBinarySha256, /^[a-f0-9]{64}$/);
+    assert.equal(manifest.nodeBinarySha256, expectedNodeBinarySha256(target.label));
     assert.match(manifest.helperSha256, /^[a-f0-9]{64}$/);
     assert.equal(manifest.helperName, target.exe);
     const tsVersion = JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', 'typescript', 'package.json'), 'utf8')).version;
@@ -438,13 +583,19 @@ async function verifyTargetExecutable(target: (typeof TARGETS)[number], executab
     const extract = runCapture(executable, ['--extract-plugin', pluginDir], env, tempRoot);
     assert.equal(extract.status, 0, extract.stderr);
     const sourcePluginDir = path.join(ROOT, 'packages', 'nvim');
-    assert.deepEqual(listFilesRecursive(pluginDir), listFilesRecursive(sourcePluginDir));
-    for (const relative of listFilesRecursive(sourcePluginDir)) {
+    const sourcePluginFiles = listFilesRecursive(sourcePluginDir);
+    assert.deepEqual(listFilesRecursive(pluginDir), [...sourcePluginFiles, 'LICENSE'].sort());
+    for (const relative of sourcePluginFiles) {
       assert.ok(
         fs.readFileSync(path.join(pluginDir, relative)).equals(fs.readFileSync(path.join(sourcePluginDir, relative))),
         `extracted plugin differs: ${relative}`,
       );
     }
+    assert.ok(
+      fs.readFileSync(path.join(pluginDir, 'LICENSE')).equals(fs.readFileSync(path.join(ROOT, 'LICENSE'))),
+      'extracted plugin LICENSE differs from repository LICENSE',
+    );
+    scanDirectoryForSecrets(pluginDir, 'extracted plugin');
     const extractAgain = runCapture(executable, ['--extract-plugin', pluginDir], env, tempRoot);
     assert.equal(extractAgain.status, 0, extractAgain.stderr);
     const conflictFile = path.join(pluginDir, 'plugin', 'gohtml.lua');
@@ -457,9 +608,15 @@ async function verifyTargetExecutable(target: (typeof TARGETS)[number], executab
     assert.ok(fs.readFileSync(conflictFile).equals(fs.readFileSync(path.join(sourcePluginDir, 'plugin', 'gohtml.lua'))));
     const missingArg = runCapture(executable, ['--extract-plugin'], env, tempRoot);
     assert.notEqual(missingArg.status, 0, '--extract-plugin without directory must fail');
+    const optionAsArg = runCapture(executable, ['--extract-plugin', '--force', path.join(tempRoot, 'never-created')], env, tempRoot);
+    assert.notEqual(optionAsArg.status, 0, '--extract-plugin must not consume --force as a directory');
+    assert.ok(!fs.existsSync(path.join(tempRoot, '--force')), '--extract-plugin created a directory named --force');
+    assert.ok(!fs.existsSync(path.join(tempRoot, 'never-created')), '--extract-plugin should fail before touching the directory');
 
     // Helper extraction/cache/recovery/concurrency.
+    const firstHelperStarted = performance.now();
     const helperResult = runCapture(executable, ['--print-helper-path'], env, tempRoot);
+    const firstHelperExtractionMs = Math.round(performance.now() - firstHelperStarted);
     assert.equal(helperResult.status, 0, helperResult.stderr);
     const helperPath = helperResult.stdout.trim();
     const expectedHelperPath = path.join(cacheDir, version, target.label, manifest.helperSha256, target.exe);
@@ -467,7 +624,11 @@ async function verifyTargetExecutable(target: (typeof TARGETS)[number], executab
     ensure(fs.existsSync(helperPath), `extracted helper missing: ${helperPath}`);
     if (target.platform !== 'win32') fs.accessSync(helperPath, fs.constants.X_OK);
     assert.equal(sha256File(helperPath), manifest.helperSha256);
+    scanFileForSecrets(helperPath, 'extracted helper');
+    const warmHelperStarted = performance.now();
     const helperAgain = runCapture(executable, ['--print-helper-path'], env, tempRoot);
+    const warmHelperPathMs = Math.round(performance.now() - warmHelperStarted);
+    assert.equal(helperAgain.status, 0, helperAgain.stderr);
     assert.equal(helperAgain.stdout.trim(), helperPath);
     fs.writeFileSync(helperPath, 'corrupted helper');
     const recovered = runCapture(executable, ['--print-helper-path'], env, tempRoot);
@@ -479,6 +640,27 @@ async function verifyTargetExecutable(target: (typeof TARGETS)[number], executab
     const paths = await runConcurrent(executable, ['--print-helper-path'], concurrentEnv, tempRoot);
     assert.equal(new Set(paths).size, 1, `concurrent extraction returned different paths: ${JSON.stringify(paths)}`);
     assert.equal(sha256File(paths[0]), manifest.helperSha256);
+    const concurrentLsp = await verifyConcurrentLspStarts(executable, tempRoot);
+
+    // Stale/current cache pruning must preserve unrelated directories under GOHTML_CACHE_DIR.
+    const pruneCache = path.join(tempRoot, 'prune-cache');
+    const unrelatedDir = path.join(pruneCache, 'keepme');
+    fs.mkdirSync(unrelatedDir, { recursive: true });
+    fs.writeFileSync(path.join(unrelatedDir, 'keep.txt'), 'preserve me');
+    const oldVersionDir = path.join(pruneCache, '0.0.1');
+    fs.mkdirSync(path.join(oldVersionDir, 'legacy'), { recursive: true });
+    const staleHashDir = path.join(pruneCache, version, target.label, '0'.repeat(64));
+    fs.mkdirSync(staleHashDir, { recursive: true });
+    fs.writeFileSync(path.join(staleHashDir, 'stale'), 'stale');
+    const staleTargetDir = path.join(pruneCache, version, 'stale-target');
+    fs.mkdirSync(staleTargetDir, { recursive: true });
+    const pruneEnv = { ...env, GOHTML_CACHE_DIR: pruneCache };
+    const prunedPath = runCapture(executable, ['--print-helper-path'], pruneEnv, tempRoot);
+    assert.equal(prunedPath.status, 0, prunedPath.stderr);
+    assert.ok(fs.existsSync(path.join(unrelatedDir, 'keep.txt')), 'unrelated GOHTML_CACHE_DIR directory was removed');
+    assert.ok(!fs.existsSync(oldVersionDir), 'old version cache directory was not pruned');
+    assert.ok(!fs.existsSync(staleHashDir), 'stale helper hash cache directory was not pruned');
+    assert.ok(!fs.existsSync(staleTargetDir), 'stale target cache directory was not pruned');
 
     // Read-only install directory: run from a read-only directory and do not write beside executable.
     const readonlyDir = path.join(tempRoot, 'readonly-install');
@@ -486,15 +668,54 @@ async function verifyTargetExecutable(target: (typeof TARGETS)[number], executab
     const readonlyExe = path.join(readonlyDir, path.basename(executable));
     fs.copyFileSync(executable, readonlyExe);
     if (target.platform !== 'win32') fs.chmodSync(readonlyExe, 0o755);
-    if (target.platform !== 'win32') fs.chmodSync(readonlyDir, 0o555);
+    let readonlyRestore: (() => void) | undefined;
+    if (target.platform === 'win32') {
+      const user = process.env.USERNAME || process.env.USER || '';
+      if (!user) throw new Error('cannot determine Windows username for read-only ACL test');
+      execFileSync('icacls', [readonlyDir, '/inheritance:r', '/grant:r', `${user}:(OI)(CI)(RX)`], { stdio: 'pipe' });
+      readonlyRestore = () => {
+        try {
+          execFileSync('icacls', [readonlyDir, '/grant:r', `${user}:(OI)(CI)(F)`], { stdio: 'pipe' });
+        } catch {
+          // best effort cleanup
+        }
+      };
+    } else {
+      fs.chmodSync(readonlyDir, 0o555);
+      readonlyRestore = () => fs.chmodSync(readonlyDir, 0o755);
+    }
     try {
+      assert.throws(
+        () => fs.writeFileSync(path.join(readonlyDir, 'write-probe'), 'x'),
+        `read-only install directory should reject writes: ${readonlyDir}`,
+      );
       const roRun = runCapture(readonlyExe, ['--version'], env, tempRoot);
       assert.equal(roRun.status, 0, roRun.stderr);
       const roHelper = runCapture(readonlyExe, ['--print-helper-path'], env, tempRoot);
       assert.equal(roHelper.status, 0, roHelper.stderr);
       assert.deepEqual(fs.readdirSync(readonlyDir), [path.basename(executable)]);
     } finally {
-      if (target.platform !== 'win32') fs.chmodSync(readonlyDir, 0o755);
+      readonlyRestore?.();
+    }
+
+    // Renamed executable and (on Unix) symlink invocation.
+    const renamedDir = path.join(tempRoot, 'renamed-install');
+    fs.mkdirSync(renamedDir, { recursive: true });
+    const renamedExe = path.join(renamedDir, target.platform === 'win32' ? 'renamed-gohtml-lsp.exe' : 'renamed-gohtml-lsp');
+    fs.copyFileSync(executable, renamedExe);
+    if (target.platform !== 'win32') fs.chmodSync(renamedExe, 0o755);
+    const renamedVersion = runCapture(renamedExe, ['--version'], env, tempRoot);
+    assert.equal(renamedVersion.status, 0, renamedVersion.stderr);
+    assert.equal(renamedVersion.stdout.trim(), `gohtml-lsp ${version}`);
+    const renamedManifest = runCapture(renamedExe, ['--print-manifest'], env, tempRoot);
+    assert.equal(renamedManifest.status, 0, renamedManifest.stderr);
+    assert.equal(JSON.parse(renamedManifest.stdout.trim()).target, target.label);
+    if (target.platform !== 'win32') {
+      const symlinkExe = path.join(renamedDir, 'gohtml-lsp-symlink');
+      fs.symlinkSync(renamedExe, symlinkExe);
+      const symlinkVersion = runCapture(symlinkExe, ['--version'], env, tempRoot);
+      assert.equal(symlinkVersion.status, 0, symlinkVersion.stderr);
+      assert.equal(symlinkVersion.stdout.trim(), `gohtml-lsp ${version}`);
     }
 
     if (target.platform === 'darwin' && process.platform === 'darwin') {
@@ -503,6 +724,7 @@ async function verifyTargetExecutable(target: (typeof TARGETS)[number], executab
     }
 
     const lsp = await verifyLspSmoke(executable, tempRoot, env, version);
+    const regression = await verifyPackagedRegression(executable, tempRoot);
     const nvim = await verifyNeovimSmoke(executable, pluginDir, tempRoot, env, version);
     const degraded = await verifyDegradedNoHelper(executable, tempRoot, env);
 
@@ -513,7 +735,18 @@ async function verifyTargetExecutable(target: (typeof TARGETS)[number], executab
       manifest,
       pluginFiles: listFilesRecursive(pluginDir).length,
       helperPath,
+      measurements: {
+        sizeBytes: size,
+        sizeMB: Math.round((size / 1024 / 1024) * 10) / 10,
+        coldStartupMs,
+        warmStartupMs,
+        firstHelperExtractionMs,
+        warmHelperPathMs,
+        serverRssKB: lsp.serverRssKB ?? null,
+      },
       ...lsp,
+      ...regression,
+      ...concurrentLsp,
       ...nvim,
       ...degraded,
     };
@@ -522,14 +755,23 @@ async function verifyTargetExecutable(target: (typeof TARGETS)[number], executab
   }
 }
 
+function writeReport(summary: Record<string, unknown>): void {
+  if (!reportArg) return;
+  const reportPath = path.resolve(process.cwd(), reportArg);
+  fs.mkdirSync(path.dirname(reportPath), { recursive: true });
+  fs.writeFileSync(reportPath, `${JSON.stringify({ verifyBinary: 'ok', ...summary }, null, 2)}\n`, 'utf8');
+}
+
 async function main(): Promise<void> {
   const version = assertManifests();
   const assets = expectedBinaryReleaseAssets(version);
   const metadataPresent = fs.existsSync(path.join(distDir, assets.checksums)) || fs.existsSync(path.join(distDir, assets.sbom));
   const summary: Record<string, unknown> = { version };
+  scanPackagingPayloadsForSecrets();
 
   if (metadataOnly) {
     summary.releaseMetadata = verifyReleaseMetadata(version, assets);
+    writeReport(summary);
     console.log(JSON.stringify({ verifyBinary: 'ok', ...summary }));
     return;
   }
@@ -543,6 +785,7 @@ async function main(): Promise<void> {
   const executable = path.join(distDir, binaryExecutableName(version, target));
   ensure(fs.existsSync(executable), `missing target executable: ${path.relative(ROOT, executable)}`);
   summary.targetVerification = await verifyTargetExecutable(target, executable, version);
+  writeReport(summary);
   console.log(JSON.stringify({ verifyBinary: 'ok', ...summary }));
 }
 

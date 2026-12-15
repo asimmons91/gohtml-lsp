@@ -87,6 +87,14 @@ export function validateReleaseNotes(content, version) {
     `gohtml-lsp-${version}.cdx.json`,
     '--extract-plugin',
     'embedded Node.js runtime',
+    'XDG_CACHE_HOME/gohtml-lsp',
+    'Library/Caches/gohtml-lsp',
+    'LOCALAPPDATA%\\gohtml-lsp',
+    'GOHTML_CACHE_DIR',
+    'uninstall',
+    'Gatekeeper',
+    'SmartScreen',
+    'Project license: MIT',
   ];
   for (const needle of required) {
     if (!content.includes(needle)) errors.push(`release notes missing required content: ${needle}`);

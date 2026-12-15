@@ -58,19 +58,44 @@ function normalizeLicense(license) {
   return '';
 }
 
-function findLicenseFile(dir) {
-  if (!fs.existsSync(dir)) return null;
+function findLegalFiles(dir, { goModule = false } = {}) {
+  if (!fs.existsSync(dir)) return [];
   let names = [];
   try {
     names = fs.readdirSync(dir);
   } catch {
-    return null;
+    return [];
   }
-  const matches = names
-    .filter((name) => /^(licen[cs]e|copying)([-._].*)?$/i.test(name))
-    .sort((a, b) => a.localeCompare(b));
-  if (matches.length === 0) return null;
-  return path.join(dir, matches[0]);
+  const pattern = goModule
+    ? /^(licen[cs]e|copying|notice|patents)(\.[A-Za-z0-9]+)?$/i
+    : /^(licen[cs]e|copying|notice|patents|third.?party.?notice)/i;
+  return names
+    .filter((name) => {
+      if (!pattern.test(name)) return false;
+      try {
+        return fs.statSync(path.join(dir, name)).isFile();
+      } catch {
+        return false;
+      }
+    })
+    .sort((a, b) => a.localeCompare(b))
+    .map((name) => path.join(dir, name));
+}
+
+function findLicenseFile(dir, options) {
+  const files = findLegalFiles(dir, options);
+  return files.find((file) => /^(licen[cs]e|copying)/i.test(path.basename(file))) ?? files[0] ?? null;
+}
+
+function collectNoticeFiles(legalFiles, licenseFile) {
+  return legalFiles
+    .filter((file) => file !== licenseFile)
+    .map((file) => ({
+      file: path.basename(file),
+      repoPath: toRepoRelative(file),
+      text: readLicenseText(file, ''),
+      textSource: 'source-file',
+    }));
 }
 
 function readLicenseText(file, fallback) {
@@ -121,6 +146,7 @@ export function collectNpmRuntimePackages() {
     const name = value.name ?? key.slice(key.lastIndexOf(marker) + marker.length);
     const version = typeof value.version === 'string' && value.version ? value.version : 'unknown';
     const dir = path.join(ROOT, key);
+    const legalFiles = findLegalFiles(dir);
     const licenseFile = findLicenseFile(dir);
     const override = NPM_LICENSE_OVERRIDES[`${name}@${version}`];
     const license = normalizeLicense(value.license) || override?.license || 'UNKNOWN';
@@ -145,6 +171,7 @@ export function collectNpmRuntimePackages() {
       licenseFile: licenseFile ? toRepoRelative(licenseFile) : null,
       licenseTextSource,
       licenseText,
+      noticeFiles: collectNoticeFiles(legalFiles, licenseFile),
     });
   }
   packages.sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version) || a.packagePath.localeCompare(b.packagePath));
@@ -183,7 +210,8 @@ export function collectGoModules() {
   const modules = [];
   for (const [key, info] of required) {
     const dir = dirs.get(key) ?? '';
-    const licenseFile = dir ? findLicenseFile(dir) : null;
+    const legalFiles = dir ? findLegalFiles(dir, { goModule: true }) : [];
+    const licenseFile = dir ? findLicenseFile(dir, { goModule: true }) : null;
     const licenseText = readLicenseText(licenseFile, '');
     const detected = detectLicenseFromText(licenseText);
     modules.push({
@@ -195,6 +223,7 @@ export function collectGoModules() {
       licenseFile: licenseFile ? toRepoRelative(licenseFile) : null,
       licenseTextSource: licenseFile ? 'source-file' : 'missing',
       licenseText,
+      noticeFiles: collectNoticeFiles(legalFiles, licenseFile),
     });
   }
   modules.sort((a, b) => a.path.localeCompare(b.path) || a.version.localeCompare(b.version));
@@ -275,9 +304,21 @@ export function collectEscapeFork() {
   };
 }
 
+export function collectProjectLicense() {
+  const licenseFile = path.join(ROOT, 'LICENSE');
+  return {
+    name: 'gohtml-lsp',
+    license: 'MIT',
+    licenseFile: toRepoRelative(licenseFile),
+    licenseTextSource: fs.existsSync(licenseFile) ? 'source-file' : 'missing',
+    licenseText: readLicenseText(licenseFile, ''),
+  };
+}
+
 export function collectReleaseInventory(version) {
   return {
     version,
+    projectLicense: collectProjectLicense(),
     projectPackages: collectProjectPackages(version),
     npmPackages: collectNpmRuntimePackages(),
     goModules: collectGoModules(),
@@ -299,9 +340,30 @@ export function checkLicenseInventory(inventory) {
       errors.push(`${label}: missing resolved license source (${String(item.licenseTextSource ?? 'unknown')})`);
     }
   };
-  for (const pkg of inventory.projectPackages) check(`project ${pkg.name}@${pkg.version}`, pkg);
-  for (const pkg of inventory.npmPackages) check(`npm ${pkg.name}@${pkg.version}`, pkg);
-  for (const mod of inventory.goModules) check(`go ${mod.path}@${mod.version}`, mod);
+  const checkNotices = (label, item) => {
+    for (const notice of item.noticeFiles ?? []) {
+      if (!notice.file || !notice.text || !notice.text.trim()) {
+        errors.push(`${label}: missing text for notice file ${String(notice.file ?? 'unknown')}`);
+      }
+      if (notice.textSource === 'missing' || notice.textSource === 'placeholder') {
+        errors.push(`${label}: missing resolved source for notice file ${String(notice.file ?? 'unknown')}`);
+      }
+    }
+  };
+  if (!inventory.projectLicense) errors.push('missing project license inventory');
+  else check('project license', inventory.projectLicense);
+  for (const pkg of inventory.projectPackages) {
+    check(`project ${pkg.name}@${pkg.version}`, pkg);
+    checkNotices(`project ${pkg.name}@${pkg.version}`, pkg);
+  }
+  for (const pkg of inventory.npmPackages) {
+    check(`npm ${pkg.name}@${pkg.version}`, pkg);
+    checkNotices(`npm ${pkg.name}@${pkg.version}`, pkg);
+  }
+  for (const mod of inventory.goModules) {
+    check(`go ${mod.path}@${mod.version}`, mod);
+    checkNotices(`go ${mod.path}@${mod.version}`, mod);
+  }
   check(`escaping fork ${inventory.escapeFork.version}`, inventory.escapeFork);
   if (!inventory.nodeRuntime) errors.push('missing embedded Node runtime inventory');
   else check(`node ${inventory.nodeRuntime.version}`, inventory.nodeRuntime);

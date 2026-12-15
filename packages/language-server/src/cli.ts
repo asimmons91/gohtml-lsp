@@ -39,7 +39,7 @@ Usage: gohtml-lsp [--stdio] [--config <path>]
 Options:
   --stdio                    Communicate over stdin/stdout (default; used by editors)
   --config, -c PATH          Read project settings from PATH instead of <root>/.gohtml-lsp.json
-  --extract-plugin DIR       Extract the embedded Neovim plugin tree to DIR
+  --extract-plugin DIR       Extract the embedded Neovim plugin tree and LICENSE to DIR
   --force                    Overwrite differing files when extracting the plugin
   --print-helper-path        Extract/print the embedded Go helper binary path
   --print-manifest           Print embedded runtime/helper manifest JSON

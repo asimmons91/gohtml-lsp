@@ -176,6 +176,13 @@ test('CLI parsing understands stdio, config, help, version, and plugin/helper fl
   assert.equal(version.version, true);
   assert.equal(parseCliArgs(['--extract-plugin', '/tmp/plugin']).extractPlugin, '/tmp/plugin');
   assert.equal(parseCliArgs(['--extract-plugin=/tmp/plugin', '--force']).force, true);
+  const optionBeforeDir = parseCliArgs(['--extract-plugin', '--force', '/tmp/plugin']);
+  assert.equal(optionBeforeDir.extractPlugin, '');
+  assert.equal(optionBeforeDir.force, true);
+  const optionAfterFlag = parseCliArgs(['--extract-plugin', '--config', 'x.json']);
+  assert.equal(optionAfterFlag.extractPlugin, '');
+  assert.equal(optionAfterFlag.configPath, 'x.json');
+  assert.equal(parseCliArgs(['--extract-plugin=-leading-dash', '--force']).extractPlugin, '-leading-dash');
   assert.equal(parseCliArgs(['--print-helper-path']).printHelperPath, true);
   assert.equal(parseCliArgs(['--print-manifest']).printManifest, true);
 });

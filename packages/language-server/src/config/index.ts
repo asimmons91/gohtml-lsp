@@ -527,7 +527,15 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     } else if (arg.startsWith('--config=')) {
       configPath = arg.slice('--config='.length);
     } else if (arg === '--extract-plugin') {
-      extractPlugin = argv[++i] ?? '';
+      const next = argv[i + 1];
+      if (next !== undefined && next !== '' && !next.startsWith('-')) {
+        extractPlugin = next;
+        i++;
+      } else {
+        // Do not consume another option as a directory name; --force and other
+        // flags remain independent, and the CLI reports the missing directory.
+        extractPlugin = '';
+      }
     } else if (arg.startsWith('--extract-plugin=')) {
       extractPlugin = arg.slice('--extract-plugin='.length);
     } else if (arg === '--force') {

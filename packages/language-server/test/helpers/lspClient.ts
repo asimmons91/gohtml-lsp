@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { URI } from 'vscode-uri';
 import type {
   CompletionItem,
@@ -77,11 +77,26 @@ export class LspTestClient {
   constructor(private readonly options: LspClientOptions) {}
 
   async start(rootPath: string): Promise<InitializeResult> {
-    const command = this.options.command ?? [process.execPath, this.options.serverEntry, '--stdio', ...(this.options.args ?? [])];
+    const serverBin = process.env.GOHTML_TEST_SERVER_BIN;
+    const command = this.options.command ?? (serverBin
+      ? [serverBin, '--stdio', ...(this.options.args ?? [])]
+      : [process.execPath, this.options.serverEntry, '--stdio', ...(this.options.args ?? [])]);
     const [executable, ...commandArgs] = command;
+    const env = { ...process.env, ...this.options.env };
+    if (serverBin && env.GOHTML_HELPER_BIN) {
+      // In packaged-binary regression mode, exercise the embedded helper instead of
+      // the source-checkout helper unless a test supplies a deliberate helper override.
+      const sourceHelper = path.resolve(
+        path.dirname(fileURLToPath(import.meta.url)),
+        '..', '..', '..', '..',
+        'gohelper', 'bin',
+        process.platform === 'win32' ? 'gohtml-go-helper.exe' : 'gohtml-go-helper',
+      );
+      if (path.resolve(env.GOHTML_HELPER_BIN) === sourceHelper) delete env.GOHTML_HELPER_BIN;
+    }
     const child = spawn(executable, commandArgs, {
       cwd: this.options.cwd,
-      env: { ...process.env, ...this.options.env },
+      env,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     this.child = child;
