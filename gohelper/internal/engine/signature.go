@@ -47,11 +47,15 @@ func signatureLabel(name string, sig *types.Signature) protocol.SignatureInfo {
 	for i := 0; i < sig.Params().Len(); i++ {
 		p := sig.Params().At(i)
 		text := typeString(p.Type())
-		if p.Name() != "" {
-			text = p.Name() + " " + text
-		}
 		if sig.Variadic() && i == sig.Params().Len()-1 {
-			text = "..." + strings.TrimPrefix(text, "[]")
+			elem := strings.TrimPrefix(text, "[]")
+			if p.Name() != "" {
+				text = p.Name() + " ..." + elem
+			} else {
+				text = "..." + elem
+			}
+		} else if p.Name() != "" {
+			text = p.Name() + " " + text
 		}
 		params = append(params, protocol.SignatureParameter{Label: text})
 		labels = append(labels, text)

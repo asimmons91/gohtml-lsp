@@ -943,3 +943,35 @@ func main() {
 		t.Fatalf("custom delimiter links = %+v", links)
 	}
 }
+
+func TestPhase2VariadicFuncMapSignatureLabel(t *testing.T) {
+	pageText := `{{join "," "a" "b"}}`
+	root, m := readyFlowManager(t, map[string]string{
+		"main.go": `package main
+
+import (
+	"html/template"
+	"os"
+	"strings"
+)
+
+func join(sep string, parts ...string) string { return strings.Join(parts, sep) }
+
+func main() {
+	tmpl := template.Must(template.New("page").Funcs(template.FuncMap{"join": join}).ParseFiles("page.gotmpl"))
+	_ = tmpl.Execute(os.Stdout, nil)
+}
+`,
+		"page.gotmpl": pageText,
+	})
+	pageFile := filepath.Join(root, "page.gotmpl")
+	off := strings.Index(pageText, "{{join") + len("{{join ")
+	sig := m.SignatureHelp(fileURI(pageFile), pageText, flowPos(pageText, off))
+	if sig.Status != "ok" || len(sig.Signatures) == 0 {
+		t.Fatalf("join signature help = %+v", sig)
+	}
+	label := sig.Signatures[0].Label
+	if !strings.Contains(label, "parts ...string") || strings.Contains(label, "[]string") {
+		t.Fatalf("variadic signature label = %q, want parts ...string", label)
+	}
+}
