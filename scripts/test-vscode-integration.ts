@@ -146,12 +146,10 @@ async function main(): Promise<void> {
 
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gohtml-vscode-integration-'));
   const installedExtensionsDir = path.join(tempRoot, 'installed-extensions');
-  const runExtensionsDir = path.join(tempRoot, 'run-extensions');
   const userDataDir = path.join(tempRoot, 'user-data');
   const cacheDir = path.join(tempRoot, 'cache');
   const resultFile = path.join(tempRoot, 'result.json');
   fs.mkdirSync(installedExtensionsDir, { recursive: true });
-  fs.mkdirSync(runExtensionsDir, { recursive: true });
   fs.mkdirSync(userDataDir, { recursive: true });
   fs.mkdirSync(cacheDir, { recursive: true });
 
@@ -179,19 +177,30 @@ async function main(): Promise<void> {
     }
     // Reinstall/upgrade path is idempotent with --force.
     runCli(cliExecutable, [...installProfileArgs, '--install-extension', vsix, '--force'], ROOT, env);
-    // Verify manual uninstall removes the installed extension.
-    runCli(cliExecutable, [...installProfileArgs, '--uninstall-extension', 'asimmons91.gohtml-lsp'], ROOT, env);
-    const afterUninstall = runCli(cliExecutable, [...installProfileArgs, '--list-extensions', '--show-versions'], ROOT, env);
-    if (afterUninstall.includes('asimmons91.gohtml-lsp')) {
-      throw new Error(`extension still listed after uninstall:\n${afterUninstall}`);
-    }
-
     const extractedDir = path.join(tempRoot, 'vsix-extracted');
     extractZip(vsix, extractedDir);
-    const developmentExtension = path.join(extractedDir, 'extension');
-    if (!fs.existsSync(path.join(developmentExtension, 'package.json'))) {
+    const extractedManifest = path.join(extractedDir, 'extension', 'package.json');
+    if (!fs.existsSync(extractedManifest)) {
       throw new Error(`VSIX extraction did not produce extension/package.json in ${extractedDir}`);
     }
+    // Keep the VSIX installed in installedExtensionsDir and launch the test
+    // host with a minimal test-runner development extension. This exercises
+    // the actually installed VSIX extension rather than a development copy.
+    const testRunnerDir = path.join(tempRoot, 'test-runner-extension');
+    fs.mkdirSync(testRunnerDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(testRunnerDir, 'package.json'),
+      `${JSON.stringify({
+        name: 'gohtml-lsp-vscode-test-runner',
+        publisher: 'gohtml-lsp-tests',
+        displayName: 'Gohtml VS Code Test Runner',
+        version: '0.0.1',
+        engines: { vscode: '^1.91.0' },
+        main: './extension.js',
+        activationEvents: [],
+      }, null, 2)}\n`,
+    );
+    fs.writeFileSync(path.join(testRunnerDir, 'extension.js'), "'use strict';\nexports.activate = () => {};\nexports.deactivate = () => {};\n");
     const suitePath = path.join(ROOT, 'packages', 'vscode', 'test', 'integration', 'suite.cjs');
     const launchArgs = [
       '--no-sandbox',
@@ -202,9 +211,9 @@ async function main(): Promise<void> {
       '--skip-release-notes',
       '--no-cached-data',
       '--disable-workspace-trust',
-      `--extensions-dir=${runExtensionsDir}`,
+      `--extensions-dir=${installedExtensionsDir}`,
       `--user-data-dir=${path.join(tempRoot, 'run-user-data')}`,
-      `--extensionDevelopmentPath=${developmentExtension}`,
+      `--extensionDevelopmentPath=${testRunnerDir}`,
       `--extensionTestsPath=${suitePath}`,
       fixture,
     ];
@@ -235,6 +244,13 @@ async function main(): Promise<void> {
     if (!fs.existsSync(resultFile)) throw new Error('integration test exited without writing result.json');
     const summary = JSON.parse(fs.readFileSync(resultFile, 'utf8'));
     if (!summary.ok) throw new Error(`integration suite reported failure: ${JSON.stringify(summary)}`);
+
+    // Verify manual uninstall removes the installed extension after smoke testing it.
+    runCli(cliExecutable, [...installProfileArgs, '--uninstall-extension', 'asimmons91.gohtml-lsp'], ROOT, env);
+    const afterUninstall = runCli(cliExecutable, [...installProfileArgs, '--list-extensions', '--show-versions'], ROOT, env);
+    if (afterUninstall.includes('asimmons91.gohtml-lsp')) {
+      throw new Error(`extension still listed after uninstall:\n${afterUninstall}`);
+    }
 
     const result = {
       integration: 'ok',

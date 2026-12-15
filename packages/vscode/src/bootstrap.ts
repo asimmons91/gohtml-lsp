@@ -138,6 +138,10 @@ export function ensureExecutable(options: EnsureExecutableOptions): string {
     throw new Error(`gohtml-lsp executable not found: ${sourcePath}`);
   }
   const platform = options.platform ?? process.platform;
+  const actualHash = options.expectedSha256 ? sha256File(sourcePath) : undefined;
+  if (options.expectedSha256 && actualHash !== options.expectedSha256) {
+    throw new Error('bundled gohtml-lsp executable hash does not match the packaged build manifest');
+  }
   if (platform === 'win32') {
     return sourcePath;
   }
@@ -145,13 +149,10 @@ export function ensureExecutable(options: EnsureExecutableOptions): string {
     return sourcePath;
   }
 
-  const actualHash = sha256File(sourcePath);
-  if (options.expectedSha256 && actualHash !== options.expectedSha256) {
-    throw new Error('bundled gohtml-lsp executable hash does not match the packaged build manifest');
-  }
-  const targetDir = path.join(options.storageRoot, 'bin', options.version, options.target, actualHash);
+  const verifiedHash = actualHash ?? sha256File(sourcePath);
+  const targetDir = path.join(options.storageRoot, 'bin', options.version, options.target, verifiedHash);
   const destination = path.join(targetDir, path.basename(sourcePath));
-  let destinationValid = validBootstrappedCopy(destination, actualHash, platform);
+  let destinationValid = validBootstrappedCopy(destination, verifiedHash, platform);
   if (!destinationValid) {
     fs.mkdirSync(targetDir, { recursive: true, mode: 0o700 });
     const temp = path.join(
@@ -161,21 +162,21 @@ export function ensureExecutable(options: EnsureExecutableOptions): string {
     try {
       fs.copyFileSync(sourcePath, temp);
       fs.chmodSync(temp, 0o755);
-      if (sha256File(temp) !== actualHash) {
+      if (sha256File(temp) !== verifiedHash) {
         throw new Error('bootstrapped gohtml-lsp executable failed hash validation');
       }
       try {
         fs.renameSync(temp, destination);
       } catch {
         // Another process or a stale/corrupt destination may require retrying.
-        if (validBootstrappedCopy(destination, actualHash, platform)) {
+        if (validBootstrappedCopy(destination, verifiedHash, platform)) {
           fs.rmSync(temp, { force: true });
         } else {
           fs.rmSync(destination, { force: true });
           fs.renameSync(temp, destination);
         }
       }
-      destinationValid = validBootstrappedCopy(destination, actualHash, platform);
+      destinationValid = validBootstrappedCopy(destination, verifiedHash, platform);
       if (!destinationValid) {
         throw new Error('bootstrapped gohtml-lsp executable is missing or not executable after installation');
       }
@@ -187,7 +188,7 @@ export function ensureExecutable(options: EnsureExecutableOptions): string {
     storageRoot: options.storageRoot,
     version: options.version,
     target: options.target,
-    currentHash: actualHash,
+    currentHash: verifiedHash,
     now: options.now,
     log: options.log,
   });

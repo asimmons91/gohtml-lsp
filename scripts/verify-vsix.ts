@@ -195,9 +195,15 @@ export function verifyVsixArtifact(
   }
   const languageConfig = parseJsonEntry<any>(vsixPath, entries, 'extension/language-configuration.json');
   if (!Array.isArray(languageConfig?.brackets)) throw new Error(`${asset}: language-configuration.json missing brackets`);
-  const notices = readZipEntry(vsixPath, entries.find((entry) => entry.name === 'extension/THIRD_PARTY_NOTICES.md')!).toString('utf8');
+  const noticesEntry = entries.find((entry) => entry.name === 'extension/THIRD_PARTY_NOTICES.md')!;
+  const noticesData = readZipEntry(vsixPath, noticesEntry);
+  const notices = noticesData.toString('utf8');
   for (const needle of ['vscode-languageclient', 'gohtml-lsp-vscode-extension', 'Project license (MIT)']) {
     if (!notices.includes(needle)) throw new Error(`${asset}: bundled THIRD_PARTY_NOTICES.md missing ${needle}`);
+  }
+  const rootNotices = fs.readFileSync(path.join(ROOT, 'THIRD_PARTY_NOTICES.md'));
+  if (!noticesData.equals(rootNotices)) {
+    throw new Error(`${asset}: bundled THIRD_PARTY_NOTICES.md is out of date with repository THIRD_PARTY_NOTICES.md; regenerate notices before packaging`);
   }
 
   const executableData = readZipEntry(vsixPath, entries.find((entry) => entry.name === executableEntry)!);

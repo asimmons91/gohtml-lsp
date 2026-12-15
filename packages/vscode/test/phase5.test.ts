@@ -344,8 +344,12 @@ test('Phase 5 bootstrap copies non-executable extensions safely and prunes stale
     fs.copyFileSync(source, direct);
     fs.chmodSync(direct, 0o755);
     assert.equal(
-      ensureExecutable({ sourcePath: direct, storageRoot, version: '1.2.0', target: 'linux-x64', platform: process.platform }),
+      ensureExecutable({ sourcePath: direct, storageRoot, version: '1.2.0', target: 'linux-x64', expectedSha256: sha256File(direct), platform: process.platform }),
       direct,
+    );
+    assert.throws(
+      () => ensureExecutable({ sourcePath: direct, storageRoot, version: '1.2.0', target: 'linux-x64', expectedSha256: '0'.repeat(64), platform: process.platform }),
+      /hash does not match/,
     );
     assert.throws(
       () => ensureExecutable({ sourcePath: source, storageRoot, version: '1.2.0', target: 'linux-x64', expectedSha256: '0'.repeat(64), platform: 'linux' }),
