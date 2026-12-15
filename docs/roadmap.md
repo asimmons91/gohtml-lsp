@@ -183,7 +183,7 @@ Phase 0 ──► Gate 0 ──► Phase 1 (v0.1) ──► Phase 2 (feature com
 
 **Detailed requirements:** [Phase 3 Requirements](phase-3-requirements.md).
 
-**Status:** Requirements defined; release-hardening implementation pending.
+**Status:** Release-hardening implementation complete; RC/final release validation pending. Evidence is in the [Phase 3 report](phase-3-report.md).
 
 **Phase 3 decisions:** GitHub Releases-only distribution with lockstep `@gohtml/language-server`/`@gohtml/helper-*` tarballs and `gohtml-lsp` CLI, tag-driven `v1.0.0-rc.N` candidates then `v1.0.0`; manual Neovim setup (docs-only; public npm, Mason registry, and upstream nvim-lspconfig deferred); Node 26 LTS (>=26.13.1), Go 1.25–1.27, Neovim 0.11–0.13; internal license audit + SBOM + checksums/provenance attestations.
 
@@ -231,7 +231,7 @@ For a solo side project these are areas of the codebase, not independent workstr
 | Large-module first-completion load is unusably slow | Phase 1 entry blocker | Scoped package loading, caching, and bounded partial results before Phase 1 is called usable. |
 | Escaping fork drifts from Go releases | Phase 2 | Isolate `internal/escape`; pin supported Go versions; differential corpus in CI; BSD notices; treat new Go releases as test triggers. |
 | Install complexity (Node + helper + gopls) | Phase 1 and Phase 3 | GitHub Releases-only server and platform helper tarballs; `go install` fallback; manual Neovim setup docs; `:checkhealth`; clear degradation when Go/gopls is missing. |
-| gopls remains attached to template buffers and duplicates diagnostics | Phase 1 | Document excluding template filetypes from gopls; keep `templateExtensions = []`; formatter filter; health check warning. |
+| gopls remains attached to template buffers and duplicates diagnostics | Phase 1 | Document configuring gopls `filetypes` without `gotmpl`/`template`; formatter filter; health check warning. Do not clear gohtml-lsp's own `templateExtensions`. |
 | Untrusted workspace executes code | All phases | Never execute templates; pin TypeScript/tsserver; no project-local binaries by default; workspace-trust guidance. |
 
 ---
@@ -264,7 +264,7 @@ For a solo side project these are areas of the codebase, not independent workstr
 
 ### Immediate next step
 
-Phase 2 is implemented as V1 feature complete; see [Phase 2 Report](phase-2-report.md) for evidence, corpus measurements, deviations, and remaining release work. Phase 3 decisions and detailed requirements are recorded in [Phase 3 Requirements](phase-3-requirements.md). The next milestone is Phase 3 implementation (V1 release hardening): release workflow/artifacts, compatibility matrix and installation docs, internal license/SBOM audit, release candidates with frozen-corpus validation, support templates, and clean-install release validation.
+Phase 2 is implemented as V1 feature complete; see [Phase 2 Report](phase-2-report.md) for evidence, corpus measurements, deviations, and remaining release work. Phase 3 decisions and detailed requirements are recorded in [Phase 3 Requirements](phase-3-requirements.md), and release-hardening implementation evidence is recorded in the [Phase 3 report](phase-3-report.md). The next milestone is Phase 3 release-gate completion: PR review/CI clean-install matrix, release candidates with frozen-corpus validation, final `v1.0.0` publication, and final report updates.
 
 ---
 
@@ -277,4 +277,5 @@ Phase 2 is implemented as V1 feature complete; see [Phase 2 Report](phase-2-repo
 - [Phase 2 Requirements](phase-2-requirements.md) — V1 feature-complete requirements and exit gate.
 - [Phase 2 Report](phase-2-report.md) — V1 feature-freeze evidence, corpus measurements, deviations, and remaining release work.
 - [Phase 3 Requirements](phase-3-requirements.md) — V1 release-hardening distribution, compatibility, integrity, audit, and release-candidate requirements.
+- [Phase 3 Report](phase-3-report.md) — release-hardening implementation evidence and pending RC/final release gate items.
 - Research notes: `research_notes/Go HTML template LSP architecture/` (`prior-art.md`, `go-semantics.md`, `neovim-lsp.md`, `architecture-options.md`).

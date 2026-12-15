@@ -1,0 +1,262 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  ROOT,
+  TARGETS,
+  assertManifests,
+  expectedReleaseAssets,
+  formatChecksumManifest,
+  parseChecksumManifest,
+  parseReleaseTag,
+  sha256File,
+  validateHelperPackage,
+  validateManifests,
+  validateServerPackage,
+  verifyChecksumManifest,
+} from '../../../scripts/release-lib.mjs';
+import { checkLicenseInventory, collectReleaseInventory } from '../../../scripts/release-inventory.mjs';
+import { buildSbom, validateSbom } from '../../../scripts/generate-sbom.mjs';
+import { generateNotices } from '../../../scripts/generate-notices.mjs';
+import { generateReleaseNotes, validateReleaseNotes } from '../../../scripts/generate-release-notes.mjs';
+
+test('release version and tag parsing enforce SemVer RC/final forms', () => {
+  assert.deepEqual(parseReleaseTag('v1.0.0'), { tag: 'v1.0.0', version: '1.0.0', prerelease: false, rc: null });
+  assert.deepEqual(parseReleaseTag('v1.0.0-rc.2'), { tag: 'v1.0.0-rc.2', version: '1.0.0-rc.2', prerelease: true, rc: 2 });
+  for (const bad of ['1.0.0', 'v1.0', 'v1.0.0-beta.1', 'v1.0.0-rc', 'v1.0.0-rc.x', 'v01.0.0', 'v1.0.0-rc.01', '']) {
+    assert.throws(() => parseReleaseTag(bad), /invalid release tag/);
+  }
+  assert.throws(() => parseReleaseTag('v1.02.0'), /invalid release tag/);
+  assert.throws(() => parseReleaseTag('v1.0.01'), /invalid release tag/);
+  const version = assertManifests();
+  assert.match(version, /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/);
+  const wrongVersion = version === '9.9.9' ? '8.8.8' : '9.9.9';
+  assert.ok(validateManifests(wrongVersion).length > 0);
+});
+
+test('release asset contract lists the server and all six platform tarballs', () => {
+  const version = assertManifests();
+  const assets = expectedReleaseAssets(version);
+  assert.deepEqual(assets.tarballs, [
+    `gohtml-language-server-${version}.tgz`,
+    ...TARGETS.map((target) => `gohtml-helper-${target.label}-${version}.tgz`),
+  ]);
+  assert.equal(assets.sbom, `gohtml-lsp-${version}.cdx.json`);
+  assert.equal(assets.notices, 'THIRD_PARTY_NOTICES.md');
+  assert.equal(assets.checksums, 'SHA256SUMS');
+  assert.deepEqual(assets.uploadable, [
+    ...assets.tarballs,
+    `gohtml-lsp-${version}.cdx.json`,
+    'THIRD_PARTY_NOTICES.md',
+    'SHA256SUMS',
+  ]);
+  assert.deepEqual(assets.checksummed, [
+    ...assets.tarballs,
+    `gohtml-lsp-${version}.cdx.json`,
+    'THIRD_PARTY_NOTICES.md',
+  ]);
+});
+
+test('package validation rejects bundled helpers, wrong metadata, and missing platform targets', () => {
+  const version = assertManifests();
+  const wrongVersion = version === '0.1.0' ? '0.2.0' : '0.1.0';
+  const serverManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', 'language-server', 'package.json'), 'utf8'));
+  assert.deepEqual(validateServerPackage(serverManifest, version, ['LICENSE', 'README.md', 'package.json', 'dist/cli.js']), []);
+  assert.match(
+    validateServerPackage(serverManifest, version, ['LICENSE', 'bin/linux-x64/gohtml-go-helper', 'dist/cli.js.map']).join('\n'),
+    /must not bundle platform helper.*bin\/linux-x64\/gohtml-go-helper[\s\S]*source maps.*dist\/cli\.js\.map/,
+  );
+  assert.match(
+    validateServerPackage(serverManifest, version, ['LICENSE', 'README.md', 'package.json', 'dist/cli.js', 'test/evil.js']).join('\n'),
+    /disallowed file: test\/evil\.js/,
+  );
+  assert.match(
+    validateServerPackage({ ...serverManifest, bin: { 'gohtml-lsp': 'dist/other.js' } }, version, ['LICENSE', 'README.md', 'package.json', 'dist/cli.js']).join('\n'),
+    /bin\.gohtml-lsp must be dist\/cli\.js/,
+  );
+  assert.match(
+    validateServerPackage({ ...serverManifest, version: wrongVersion }, version, ['LICENSE']).join('\n'),
+    new RegExp(`server package version must be ${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
+  );
+
+  const linux = TARGETS.find((target) => target.label === 'linux-x64')!;
+  const helperManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', 'platform-linux-x64', 'package.json'), 'utf8'));
+  const validHelperFiles = ['bin/gohtml-go-helper', 'LICENSE', 'package.json'];
+  assert.deepEqual(validateHelperPackage(helperManifest, linux, version, validHelperFiles), []);
+  assert.match(
+    validateHelperPackage(helperManifest, linux, version, ['LICENSE', 'package.json']).join('\n'),
+    /missing bin\/gohtml-go-helper/,
+  );
+  assert.match(
+    validateHelperPackage(helperManifest, linux, version, ['bin/gohtml-go-helper', 'package.json']).join('\n'),
+    /missing LICENSE/,
+  );
+  assert.match(
+    validateHelperPackage(helperManifest, linux, version, [...validHelperFiles, 'test/evil.js']).join('\n'),
+    /contains disallowed file: test\/evil\.js/,
+  );
+  assert.match(
+    validateHelperPackage({ ...helperManifest, cpu: ['arm64'] }, linux, version, validHelperFiles).join('\n'),
+    /cpu must be \[x64\]/,
+  );
+  assert.match(
+    validateHelperPackage({ ...helperManifest, name: '@gohtml/helper-linux-arm64' }, linux, version, validHelperFiles).join('\n'),
+    /name must be @gohtml\/helper-linux-x64/,
+  );
+});
+
+test('checksum manifest validation rejects tampering, missing files, duplicates, and unsafe paths', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gohtml-checksums-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'a.tgz'), 'alpha');
+    fs.writeFileSync(path.join(dir, 'b.json'), 'beta');
+    const manifest = formatChecksumManifest([
+      { name: 'b.json', hash: sha256File(path.join(dir, 'b.json')) },
+      { name: 'a.tgz', hash: sha256File(path.join(dir, 'a.tgz')) },
+    ]);
+    fs.writeFileSync(path.join(dir, 'SHA256SUMS'), manifest);
+    assert.deepEqual(verifyChecksumManifest(dir, ['a.tgz', 'b.json']).errors, []);
+
+    fs.writeFileSync(path.join(dir, 'a.tgz'), 'tampered');
+    assert.match(verifyChecksumManifest(dir, ['a.tgz', 'b.json']).errors.join('\n'), /checksum mismatch for a\.tgz/);
+
+    fs.writeFileSync(path.join(dir, 'a.tgz'), 'alpha');
+    fs.rmSync(path.join(dir, 'b.json'));
+    assert.match(verifyChecksumManifest(dir, ['a.tgz', 'b.json']).errors.join('\n'), /checksummed file missing: b\.json/);
+
+    assert.match(parseChecksumManifest('not-a-line\n').errors.join('\n'), /malformed checksum/);
+    assert.match(parseChecksumManifest(`${'0'.repeat(64)}  ../evil\n`).errors.join('\n'), /unsafe checksum path/);
+    assert.match(parseChecksumManifest(`${'0'.repeat(64)}  a\n${'1'.repeat(64)}  a\n`).errors.join('\n'), /duplicate checksum entry/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('SBOM, license inventory, notices, and release notes cover all shipped runtime components', () => {
+  const version = assertManifests();
+  const inventory = collectReleaseInventory(version);
+  assert.deepEqual(checkLicenseInventory(inventory), []);
+  const notices = generateNotices(version);
+  assert.match(notices, /@gohtml\/language-server/);
+  assert.match(notices, /@gohtml\/helper-linux-x64/);
+  assert.match(notices, /golang\.org\/x\/tools/);
+  assert.match(notices, /go-html-template-escaping-fork/);
+  assert.match(notices, /BSD-3-Clause/);
+  assert.match(notices, /Copyright \(c\) Microsoft Corporation/);
+  assert.ok(!notices.includes('no standalone LICENSE file was shipped'), 'notices must contain real license text, not placeholders');
+
+  const sbom = buildSbom(version, inventory);
+  assert.deepEqual(validateSbom(sbom, version, inventory), []);
+  assert.equal(sbom.bomFormat, 'CycloneDX');
+  assert.equal(sbom.specVersion, '1.5');
+  assert.equal(sbom.metadata.component.version, version);
+  assert.match(sbom.serialNumber, /^urn:uuid:/);
+  const names = sbom.components.map((component) => component.name);
+  assert.ok(names.includes('@gohtml/language-server'));
+  assert.ok(names.includes('@gohtml/helper-win32-arm64'));
+  assert.ok(names.includes('golang.org/x/tools'));
+  assert.ok(names.includes('go-html-template-escaping-fork'));
+  const tampered = structuredClone(sbom);
+  tampered.components = tampered.components.filter((component) => component.name !== 'golang.org/x/tools');
+  assert.match(validateSbom(tampered, version, inventory).join('\n'), /missing component golang\.org\/x\/tools/);
+  const extra = structuredClone(sbom);
+  extra.components.push({
+    type: 'library',
+    'bom-ref': 'pkg:generic/extra@1.0.0',
+    name: 'extra',
+    version: '1.0.0',
+    purl: 'pkg:generic/extra@1.0.0',
+    licenses: [{ license: { id: 'MIT' } }],
+  });
+  assert.match(validateSbom(extra, version, inventory).join('\n'), /unexpected component extra@1\.0\.0/);
+  const missingEdge = structuredClone(sbom);
+  missingEdge.dependencies[0].dependsOn.pop();
+  assert.match(validateSbom(missingEdge, version, inventory).join('\n'), /root dependency list missing component bom-ref/);
+  const purlTampered = structuredClone(sbom);
+  purlTampered.components[0].purl = 'pkg:npm/evil@9.9.9';
+  assert.match(validateSbom(purlTampered, version, inventory).join('\n'), /purl must be/);
+  const licenseTampered = structuredClone(sbom);
+  licenseTampered.components[0].licenses = [{ license: { id: 'GPL-3.0-only' } }];
+  assert.match(validateSbom(licenseTampered, version, inventory).join('\n'), /invalid\/empty license/);
+  const hashTampered = structuredClone(sbom);
+  const hashed = hashTampered.components.find((component) => Array.isArray(component.hashes) && component.hashes.length > 0)!;
+  hashed.hashes[0].content = '00';
+  assert.match(validateSbom(hashTampered, version, inventory).join('\n'), /hashes do not match inventory/);
+  const metadataTampered = structuredClone(sbom);
+  metadataTampered.metadata.component.licenses = [{ license: { id: 'Apache-2.0' } }];
+  assert.match(validateSbom(metadataTampered, version, inventory).join('\n'), /metadata\.component license must be MIT/);
+
+  const notes = generateReleaseNotes(version, { repository: 'example/repo', changes: '- fix: test release notes' });
+  assert.deepEqual(validateReleaseNotes(notes, version), []);
+  assert.match(notes, new RegExp(`# gohtml-lsp ${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  assert.match(notes, new RegExp(`gohtml-language-server-${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.tgz`));
+  assert.match(notes, /fix: test release notes/);
+  assert.match(notes, /Known limitations/);
+  assert.match(notes, /pack:preview/);
+  assert.match(notes, /gohtml-helper-linux-x64-/);
+  assert.match(notes, /gh attestation verify/);
+  assert.match(validateReleaseNotes(notes.replace('## Installation', '## Setup'), version).join('\n'), /missing required content: ## Installation/);
+});
+
+test('V1 documentation reflects GitHub-Releases-only distribution, migration, manual Neovim setup, and workspace trust', () => {
+  const readme = fs.readFileSync(path.join(ROOT, 'packages', 'language-server', 'README.md'), 'utf8');
+  assert.match(readme, /GitHub Releases/);
+  assert.match(readme, /not published/i);
+  assert.match(readme, /require\('gohtml'\)\.setup/);
+  assert.match(readme, /go -C gohelper install \.\/cmd\/gohtml-go-helper/);
+  assert.match(readme, /pack:preview/);
+  assert.match(readme, /0\.1\.0/);
+  assert.match(readme, /Workspace trust and security/);
+  assert.match(readme, /never executes Go templates/i);
+  assert.ok(!/npm install (?:-g )?@gohtml\//.test(readme), 'README must not present unpublished public npm install commands');
+  assert.ok(!/templateExtensions = \[\]/.test(readme), 'README must not misuse gohtml-lsp templateExtensions for gopls exclusion');
+  const compatibility = fs.readFileSync(path.join(ROOT, 'docs', 'compatibility.md'), 'utf8');
+  assert.match(compatibility, /26\.13\.1/);
+  assert.match(compatibility, /1\.25.?1\.27/);
+  assert.match(compatibility, /0\.11.?0\.13/);
+  assert.match(compatibility, /go -C gohelper install \.\/cmd\/gohtml-go-helper/);
+  const roadmap = fs.readFileSync(path.join(ROOT, 'docs', 'roadmap.md'), 'utf8');
+  assert.ok(!/templateExtensions = \[\]/.test(roadmap), 'roadmap must not recommend clearing gohtml-lsp templateExtensions for gopls');
+  assert.match(fs.readFileSync(path.join(ROOT, 'docs', 'release-checklist.md'), 'utf8'), /perf:measure/);
+  assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'release-checklist.md')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'known-limitations.md')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'release-notes-template.md')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'LICENSE')));
+});
+
+test('release and CI workflows enforce RC/version gates, draft atomic publication, least privilege, checksums, attestations, and corpus/perf checks', () => {
+  const release = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'release.yml'), 'utf8');
+  assert.ok(!/npm publish|npm\s+publish/.test(release), 'release workflow must not publish to npm');
+  assert.match(release, /requires a verified passing v\$\{base\}-rc/);
+  assert.match(release, /actions\/attest@v4/);
+  assert.match(release, /--draft/);
+  assert.match(release, /CREATED=1/);
+  assert.match(release, /gh release edit "\$TAG" --draft=false --prerelease/);
+  assert.match(release, /gh release edit "\$TAG" --draft=false/);
+  assert.match(release, /gh release upload/);
+  assert.match(release, /gh release download/);
+  assert.match(release, /sha256sum -c SHA256SUMS/);
+  assert.match(release, /gh attestation verify/);
+  assert.match(release, /--signer-workflow/);
+  assert.match(release, /--source-ref/);
+  assert.match(release, /persist-credentials: false/);
+  assert.match(release, /merge-base --is-ancestor/);
+  assert.match(release, /verify-release-tag\.mjs/);
+  assert.match(release, /all_releases=\$\(gh api/);
+  assert.match(release, /clean-install canonical/);
+  assert.match(release, /npm run verify:release/);
+  assert.equal((release.match(/uses: actions\/checkout@v4/g) ?? []).length, 4);
+  assert.equal((release.match(/persist-credentials: false/g) ?? []).length, 4);
+
+  const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.match(ci, /clean-install/);
+  assert.match(ci, /windows-11-arm/);
+  assert.match(ci, /nvim-win-arm64\.zip/);
+  assert.match(ci, /npm run corpus:scan/);
+  assert.match(ci, /npm run perf:measure/);
+  assert.match(ci, /v0\.12\.0/);
+  assert.match(ci, /26\.13\.1/);
+  assert.match(ci, /26\.x/);
+});

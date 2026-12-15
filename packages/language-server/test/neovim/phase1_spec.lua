@@ -414,8 +414,27 @@ local function main()
   end
   assert_true(find_item(healthy, 'ok', 'Go helper handshake succeeded') ~= nil, 'health: helper handshake not OK: ' .. vim.inspect(healthy))
   assert_true(find_item(healthy, 'ok', 'No gopls-on-template conflict') ~= nil, 'health: gopls check not OK')
+  assert_true(find_item(healthy, 'ok', 'Node runtime available') ~= nil, 'health: Node runtime check missing')
   assert_true(find_item(healthy, 'ok', 'Go toolchain available') ~= nil, 'health: Go toolchain check missing')
   assert_true(find_item(healthy, 'ok', 'Escaping fork available') ~= nil, 'health: escaping fork check missing')
+  assert_true(health._version_item('node', 'v26.13.1').level == 'ok', 'health: min Node should be supported')
+  assert_true(health._version_item('node', 'v26.13.0').level == 'error', 'health: Node below minimum should error')
+  assert_true(health._version_item('node', 'v27.0.0').level == 'warn', 'health: future Node should warn')
+  assert_true(health._version_item('go', 'go version go1.25.0 linux/amd64').level == 'ok', 'health: Go 1.25 should be supported')
+  assert_true(health._version_item('go', 'go version go1.27.4 linux/amd64').level == 'ok', 'health: Go 1.27 should be supported')
+  assert_true(health._version_item('go', 'go version go1.24.9 linux/amd64').level == 'error', 'health: Go below 1.25 should error')
+  assert_true(health._version_item('go', 'go version go1.28.0 linux/amd64').level == 'warn', 'health: future Go should warn')
+  assert_true(health._version_item('neovim', '0.11.0').level == 'ok', 'health: Neovim 0.11 should be supported')
+  assert_true(health._version_item('neovim', '0.13.0').level == 'ok', 'health: Neovim 0.13 should be supported')
+  assert_true(health._version_item('neovim', '0.10.4').level == 'error', 'health: Neovim below 0.11 should error')
+  assert_true(health._version_item('neovim', '0.14.0').level == 'warn', 'health: future Neovim should warn')
+  local handshake_no_version = health._handshake_items('/fake/helper', true, 0, '{"result":{"protocolVersion":"0.3.0"}}')
+  assert_true(handshake_no_version[1].level == 'ok', 'health: handshake ok item missing')
+  assert_true(handshake_no_version[2].level == 'warn' and handshake_no_version[2].msg:find('Escaping fork version not reported', 1, true) ~= nil,
+    'health: missing escapeForkVersion should warn: ' .. vim.inspect(handshake_no_version))
+  local handshake_bad = health._handshake_items('/fake/helper', false, 1, 'boom')
+  assert_true(handshake_bad[1].level == 'error' and handshake_bad[1].msg:find('failed initialize handshake', 1, true) ~= nil,
+    'health: failed handshake should error: ' .. vim.inspect(handshake_bad))
   local expected_transport = (main_client.server_capabilities and main_client.server_capabilities.diagnosticProvider) and 'pull' or 'push'
   assert_true(find_item(healthy, 'ok', 'Diagnostics transport: ' .. expected_transport) ~= nil,
     'health: expected diagnostics transport ' .. expected_transport .. ' missing: ' .. vim.inspect(healthy))
@@ -431,10 +450,30 @@ local function main()
 
   local old_path = vim.env.PATH
   vim.env.PATH = '/nonexistent-gohtml-path'
-  local no_node = health.run({ root_dir = html_project_dir, helper_path = helper_bin })
+  local no_node = health.run({
+    root_dir = html_project_dir,
+    helper_path = helper_bin,
+    cmd = { 'node', server_entry, '--stdio' },
+  })
   vim.env.PATH = old_path
   assert_true(find_item(no_node, 'warn', 'node was not found') ~= nil, 'health: missing node not reported as WARN: ' .. vim.inspect(no_node))
   assert_true(find_item(no_node, 'warn', 'go was not found') ~= nil, 'health: missing go not reported as WARN: ' .. vim.inspect(no_node))
+  assert_true(find_item(no_node, 'warn', 'gopls was not found') ~= nil, 'health: missing gopls not reported as WARN: ' .. vim.inspect(no_node))
+
+  local bad_helper = vim.fn.tempname()
+  vim.fn.writefile({ 'not an executable helper' }, bad_helper)
+  local bad_handshake = health.run({ root_dir = html_project_dir, helper_path = bad_helper })
+  vim.fn.delete(bad_helper)
+  assert_true(find_item(bad_handshake, 'error', 'Go helper failed initialize handshake') ~= nil,
+    'health: failed helper handshake not reported as ERROR: ' .. vim.inspect(bad_handshake))
+
+  local helper_cfg_dir = vim.fn.tempname()
+  vim.fn.mkdir(helper_cfg_dir, 'p')
+  vim.fn.writefile({ vim.json.encode({ helper = { path = '/nonexistent/configured-helper' } }) }, helper_cfg_dir .. '/.gohtml-lsp.json')
+  local configured_helper = health.run({ root_dir = helper_cfg_dir })
+  vim.fn.delete(helper_cfg_dir, 'rf')
+  assert_true(find_item(configured_helper, 'error', '/nonexistent/configured-helper') ~= nil,
+    'health: project helper.path precedence not honored: ' .. vim.inspect(configured_helper))
 
   local old_cwd = vim.fn.getcwd()
   local no_ts_dir = vim.fn.tempname()

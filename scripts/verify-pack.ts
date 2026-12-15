@@ -37,7 +37,8 @@ try {
   // Exercise optional platform package discovery by removing the bundled copy.
   fs.rmSync(path.join(installedRoot, 'bin'), { recursive: true, force: true });
   const version = execFileSync(process.execPath, [cli, '--version'], { cwd: temp, encoding: 'utf8' }).trim();
-  if (version !== 'gohtml-lsp 0.1.0') throw new Error(`unexpected version output: ${version}`);
+  const expectedVersion = `gohtml-lsp ${serverManifest.version}`;
+  if (version !== expectedVersion) throw new Error(`unexpected version output: ${version} (expected ${expectedVersion})`);
 
   const env = { ...process.env } as NodeJS.ProcessEnv;
   delete env.GOHTML_HELPER_BIN;

@@ -22,6 +22,9 @@ function rssMB(pid?: number): number | null {
   }
 }
 
+const READY_BUDGET_MS = 5000;
+const RSS_BUDGET_MB: Record<string, number> = { 'typical-ts': 500, 'large-ts-blocks': 1000 };
+
 async function measure(name: string, files: Record<string, string>, needle: string, wanted: string[]) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gohtml-measure-'));
   const allFiles = { 'go.mod': 'module example.com/measure\n\ngo 1.25.0\n', ...files };
@@ -57,15 +60,23 @@ async function measure(name: string, files: Record<string, string>, needle: stri
       }
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
+    const measuredRssMB = rssMB(client.pid);
     console.log(
       JSON.stringify({
         name,
         readyMs,
-        rssMB: rssMB(client.pid),
+        rssMB: measuredRssMB,
         labels: labels.slice(0, 6),
         diagnosticProvider: Boolean(init.capabilities.diagnosticProvider),
       }),
     );
+    if (readyMs === null || readyMs > READY_BUDGET_MS) {
+      throw new Error(`${name}: semantic readiness ${String(readyMs)}ms exceeds ${READY_BUDGET_MS}ms budget`);
+    }
+    const rssBudget = RSS_BUDGET_MB[name];
+    if (measuredRssMB !== null && typeof rssBudget === 'number' && measuredRssMB > rssBudget) {
+      throw new Error(`${name}: RSS ${measuredRssMB}MB exceeds ${rssBudget}MB budget`);
+    }
   } finally {
     await client.dispose();
     fs.rmSync(dir, { recursive: true, force: true });

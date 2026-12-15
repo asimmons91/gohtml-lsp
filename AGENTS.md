@@ -1,6 +1,6 @@
 # AGENTS.md
 
-gohtml-lsp is an editor-agnostic LSP for Go `html/template`, covering template actions plus embedded HTML/CSS/JS. The repository is **pre-V1**: Phases 0, 1, and 2 (V1 feature complete) are implemented; Phase 3 requirements are defined in `docs/phase-3-requirements.md` and release hardening is next.
+gohtml-lsp is an editor-agnostic LSP for Go `html/template`, covering template actions plus embedded HTML/CSS/JS. The repository is **pre-V1**: Phases 0, 1, and 2 (V1 feature complete) are implemented; Phase 3 release-hardening tooling/docs are implemented in `docs/phase-3-requirements.md` / `docs/phase-3-report.md`, with RC/final release validation next. V1 distribution is GitHub Releases only (no public npm/Mason/nvim-lspconfig packages).
 
 ## Read first
 
@@ -10,6 +10,8 @@ gohtml-lsp is an editor-agnostic LSP for Go `html/template`, covering template a
 - `docs/phase-2-requirements.md` — Phase 2 V1 feature-complete requirements.
 - `docs/phase-2-report.md` — Phase 2 feature-freeze evidence, deviations, performance, and remaining release work.
 - `docs/phase-3-requirements.md` — Phase 3 V1 release-hardening distribution, compatibility, integrity, audit, and release-candidate requirements.
+- `docs/phase-3-report.md` — Phase 3 implementation evidence and pending RC/final release-gate items.
+- `docs/compatibility.md`, `docs/release-checklist.md`, and `docs/known-limitations.md` — V1 support matrix, release gate checklist, and published limitations.
 - `docs/phase-0-report.md` — Gate 0 evidence and conditional-pass follow-ups.
 - `docs/adr/` — ADR-001 (runtime contract) and accepted ADR-002 (project-aware inline JS/TS contract).
 - `packages/language-server/README.md` — server CLI, local pack, and Neovim setup.
@@ -20,9 +22,9 @@ gohtml-lsp is an editor-agnostic LSP for Go `html/template`, covering template a
 
 - `mise.toml` pins Node 26.13.1 and Go 1.27.4. Run `mise install`, then `npm ci` at the repository root.
 - Production workspace: `packages/protocol`, `packages/language-server`, `packages/nvim`, and root `gohelper/`. `spike/phase0/` is historical reference only; production code must not import it.
-- Root commands: `npm run build` (protocol + helper + bundled server JS), `npm run typecheck`, `npm run test:go`, `npm test` (TS unit/LSP/acceptance), `npm run test:neovim`, `npm run test:all`, `npm run test:pack` (build local tarball, install it in a temp dir, verify packaged helper + semantic completion).
-- `npm run pack:preview` builds `dist/gohtml-language-server-0.1.0.tgz` with compiled JS and the host's helper binary. The installed CLI is `gohtml-lsp --stdio [--config path]`.
-- GitHub Actions CI (`.github/workflows/ci.yml`) runs `npm run test:all` and `npm run test:pack` on pull requests and pushes to `main`.
+- Root commands: `npm run build` (protocol + helper + bundled server JS), `npm run typecheck`, `npm run test:go`, `npm test` (TS unit/LSP/acceptance + release unit tests), `npm run test:neovim`, `npm run test:all`, `npm run test:pack` (build local preview tarball, install it in a temp dir, verify packaged helper + semantic completion), `npm run pack:release` (build all seven release tarballs + SBOM/notices/checksums/release notes), `npm run test:release` (pack + verify checksums/SBOM/license/install + `go install` fallback/degradation + Neovim smoke), `npm run check:licenses`, `npm run check:notices`, `npm run check:security` (runtime npm audit + Go module verification), `npm run generate:notices`, `npm run generate:sbom`, and `npm run version:set -- <X.Y.Z[-rc.N]>` (lockstep manifest/lockfile version bump).
+- `npm run pack:preview` builds `dist/gohtml-language-server-<version>.tgz` with compiled JS and the host's helper binary for local development; release assets are built by `pack:release` (platform-neutral server tarball + six helper tarballs). The installed CLI is `gohtml-lsp --stdio [--config path]` and `--version` reports the package version.
+- GitHub Actions CI (`.github/workflows/ci.yml`) runs `npm run test:all` + `test:pack` on Linux/macOS/Windows, Node 26 min/latest, Go 1.25–1.27, Neovim 0.11–0.13, platform builds, corpus/perf gates, and a six-target clean-install/release dry-run matrix on pull requests and pushes to `main`. `.github/workflows/release.yml` validates version tags/RC gate, runs the reusable CI gate pinned to the validated SHA, packs/verifies/attests release assets, clean-installs the canonical artifacts on all six targets, publishes `v1.0.0-rc.N` prereleases or `v1.0.0` via draft upload with post-publish checksum/attestation verification (automatic publish after gates pass). Release process is in `docs/release-checklist.md`; version policy is Node 26 LTS `>=26.13.1 <27`, Go 1.25–1.27, Neovim 0.11–0.13 on Linux/macOS/Windows x64/arm64 (`docs/compatibility.md`).
 - Corpus checkouts live under `.corpus/` and are gitignored. `npm run corpus:fetch` then `npm run corpus:scan`; results go to `corpus/results.json`. Never modify corpus checkouts. `gophish` is the Phase 1 acceptance target.
 - Neovim plugin lives in `packages/nvim`; setup via `require('gohtml').setup({...})`; health check is `:checkhealth gohtml_lsp`.
 

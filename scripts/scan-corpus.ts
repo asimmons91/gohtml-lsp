@@ -271,3 +271,13 @@ const output = {
 };
 fs.writeFileSync(resultsPath, JSON.stringify(output, null, 2) + '\n', 'utf8');
 console.log(`Wrote ${path.relative(ROOT, resultsPath)}`);
+const totalDiagnostics = projectResults.reduce((sum, project) => sum + project.diagnostics, 0);
+const failures = projectResults.filter((project) => project.helperFailure !== null);
+if (totalDiagnostics > 0) {
+  console.error(`corpus gate failed: ${totalDiagnostics} diagnostics reported on clean corpus`);
+  process.exitCode = 1;
+}
+if (failures.length > 0) {
+  console.error(`corpus gate failed: helper failures in ${failures.map((project) => `${project.id} (${project.helperFailure})`).join(', ')}`);
+  process.exitCode = 1;
+}
