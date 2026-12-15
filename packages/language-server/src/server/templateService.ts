@@ -90,7 +90,21 @@ function toWorkspaceEdit(edits: Array<{ uri: string; range: Range; newText: stri
  * to the native Go helper. Embedded HTML/CSS/TS services handle everything
  * outside actions.
  */
-export function createTemplateServicePlugin(helper: HelperClient, configManager: ConfigManager): LanguageServicePlugin {
+export function createTemplateServicePlugin(
+  helper: HelperClient,
+  configManager: ConfigManager,
+  ensureConfigured?: () => Promise<void>,
+): LanguageServicePlugin {
+  const waitForHelperConfig = async (): Promise<void> => {
+    if (!ensureConfigured) return;
+    await Promise.race([
+      ensureConfigured().catch(() => undefined),
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 250);
+        timer.unref?.();
+      }),
+    ]);
+  };
   const projectRoot = configManager.rootPath;
   const delimitersFor = (context: Parameters<LanguageServicePlugin['create']>[0], documentUri: string): TemplateDelimiters => {
     try {
@@ -182,6 +196,7 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
           const offset = document.offsetAt(position);
           if (!findActionAt(scanTemplateActions(text, delims), offset)) return undefined;
           try {
+            await waitForHelperConfig();
             const uri = sourceUriOf(context, document.uri);
             const result = await helper.completeAction({ uri, text, position });
             if (!result.items.length) {
@@ -211,6 +226,7 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
           const delims = delimitersFor(context, document.uri);
           if (!findActionAt(scanTemplateActions(text, delims), document.offsetAt(position))) return undefined;
           try {
+            await waitForHelperConfig();
             const uri = sourceUriOf(context, document.uri);
             const result = await helper.hover({ uri, text, position });
             if (!result.contents) return undefined;
@@ -232,6 +248,7 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
           const delims = delimitersFor(context, document.uri);
           if (!findActionAt(scanTemplateActions(text, delims), document.offsetAt(position))) return undefined;
           try {
+            await waitForHelperConfig();
             const uri = sourceUriOf(context, document.uri);
             const result = await helper.definition({ uri, text, position });
             if (!result.locations.length) return undefined;
@@ -254,6 +271,7 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
           const delims = delimitersFor(context, document.uri);
           if (!findActionAt(scanTemplateActions(text, delims), document.offsetAt(position))) return undefined;
           try {
+            await waitForHelperConfig();
             const uri = sourceUriOf(context, document.uri);
             const result = await helper.signatureHelp({ uri, text, position });
             if (result.status !== 'ok' || !result.signatures.length) return undefined;
@@ -279,6 +297,7 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
           const delims = delimitersFor(context, document.uri);
           if (!findActionAt(scanTemplateActions(text, delims), document.offsetAt(position))) return undefined;
           try {
+            await waitForHelperConfig();
             const uri = sourceUriOf(context, document.uri);
             const result = await helper.references({
               uri,
@@ -300,6 +319,7 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
           const delims = delimitersFor(context, document.uri);
           if (!findActionAt(scanTemplateActions(text, delims), document.offsetAt(position))) return undefined;
           try {
+            await waitForHelperConfig();
             const uri = sourceUriOf(context, document.uri);
             const result = await helper.prepareRename({ uri, text, position });
             if (result.status !== 'ok' || !result.range) return undefined;
@@ -319,6 +339,7 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
           const delims = delimitersFor(context, document.uri);
           if (!findActionAt(scanTemplateActions(text, delims), document.offsetAt(position))) return undefined;
           try {
+            await waitForHelperConfig();
             const uri = sourceUriOf(context, document.uri);
             const result = await helper.rename({ uri, text, position, newName });
             if (result.status !== 'ok' || !result.edits.length) return undefined;
@@ -337,6 +358,7 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
           if (!documentAllowed(context, document.uri)) return undefined;
           if (token.isCancellationRequested) return undefined;
           try {
+            await waitForHelperConfig();
             const uri = sourceUriOf(context, document.uri);
             const result = await helper.documentSymbols({ uri, text: document.getText() });
             if (result.status !== 'ok') return undefined;
@@ -359,6 +381,7 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
           if (!documentAllowed(context, document.uri)) return undefined;
           if (token.isCancellationRequested) return undefined;
           try {
+            await waitForHelperConfig();
             const uri = sourceUriOf(context, document.uri);
             const result = await helper.foldingRanges({ uri, text: document.getText() });
             if (result.status !== 'ok') return undefined;
@@ -377,6 +400,7 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
           if (!documentAllowed(context, document.uri)) return undefined;
           if (token.isCancellationRequested) return undefined;
           try {
+            await waitForHelperConfig();
             const uri = sourceUriOf(context, document.uri);
             const result = await helper.documentLinks({ uri, text: document.getText() });
             if (result.status !== 'ok') return undefined;
@@ -395,6 +419,7 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
           if (!documentAllowed(context, document.uri)) return undefined;
           if (token.isCancellationRequested) return undefined;
           try {
+            await waitForHelperConfig();
             const uri = sourceUriOf(context, document.uri);
             const text = document.getText();
             const result = await helper.codeActions({ uri, text, start: range.start, end: range.end });
@@ -424,6 +449,7 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
           const text = document.getText();
           const delims = delimitersFor(context, document.uri);
           try {
+            await waitForHelperConfig();
             const uri = sourceUriOf(context, document.uri);
             const result = await helper.diagnostics({ uri, text });
             const diagnostics: Diagnostic[] = result.diagnostics.map((d) => ({
@@ -475,6 +501,7 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
           const original = document.getText();
           const delims = delimitersFor(context, document.uri);
           try {
+            await waitForHelperConfig();
             const uri = sourceUriOf(context, document.uri);
             const result = await helper.format({
               uri,

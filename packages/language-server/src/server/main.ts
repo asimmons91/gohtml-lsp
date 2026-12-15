@@ -202,6 +202,11 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
   let syntheticTsconfig: string | undefined;
   let syntheticTsconfigVersion = 0;
   let syntheticTsconfigPath = '';
+  const normalizeFsPath = (value: string): string => {
+    const resolved = path.resolve(value);
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  };
+  let configurePromise: Promise<void> = Promise.resolve();
 
   const resolvedConfigPath = (): string =>
     configPath ? path.resolve(rootPath, configPath) : path.join(rootPath, '.gohtml-lsp.json');
@@ -237,6 +242,10 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
     } catch (error) {
       console.error(`[gohtml-lsp] failed to configure helper: ${String(error)}`);
     }
+  };
+  const queueConfigureHelper = (): Promise<void> => {
+    configurePromise = configureHelper();
+    return configurePromise;
   };
 
   const applyConfigToHelper = (): void => {
@@ -291,8 +300,11 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
     watchedTemplateRootsKey = key;
     // Watch template roots when the platform supports recursive fs.watch.
     const ignored = /(^|[\\/])(node_modules|\.git|\.corpus|vendor)([\\/]|$)/;
-    for (const root of roots) {
-      const absolute = path.resolve(rootPath, root);
+    const absoluteRoots = [...new Set(roots.map((root) => path.resolve(rootPath, root)))]
+      .filter((candidate) => !roots
+        .map((root) => path.resolve(rootPath, root))
+        .some((other) => other !== candidate && candidate.startsWith(other + path.sep)));
+    for (const absolute of absoluteRoots) {
       if (!fs.existsSync(absolute)) continue;
       try {
         let timer: NodeJS.Timeout | undefined;
@@ -309,7 +321,7 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
           timer = setTimeout(() => {
             const reindex = needsReindex;
             needsReindex = false;
-            if (reindex) void configureHelper();
+            if (reindex) void queueConfigureHelper();
             refresh();
           }, 400);
           timer.unref?.();
@@ -328,7 +340,7 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
     applyConfigToHelper();
     updateSyntheticTsconfig();
     startTemplateWatchers();
-    void configureHelper();
+    void queueConfigureHelper();
     refresh();
   };
 
@@ -423,11 +435,12 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
         refresh();
       }
     });
+    void queueConfigureHelper();
 
     // Synthesize tsconfig defaults when the project has none, or when config
     // overrides tsconfig. The server serves this virtual file at <root>/tsconfig.json
     // and updates it when config reloads or workspace settings arrive.
-    syntheticTsconfigPath = path.resolve(rootPath, 'tsconfig.json');
+    syntheticTsconfigPath = normalizeFsPath(path.join(rootPath, 'tsconfig.json'));
     try {
       syntheticTsconfig = computeSyntheticTsconfig(rootPath, config);
     } catch (error) {
@@ -441,7 +454,7 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
       const originalReadFile = fsApi.readFile.bind(fsApi);
       const isSynthetic = (uri: any): boolean => {
         try {
-          return path.resolve(uri.fsPath) === syntheticTsconfigPath;
+          return normalizeFsPath(uri.fsPath) === syntheticTsconfigPath;
         } catch {
           return false;
         }
@@ -473,7 +486,7 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
         createHtmlService(),
         createCssService(),
         ...createTypeScriptServices(tsdk.typescript),
-        createTemplateServicePlugin(helper, configManager),
+        createTemplateServicePlugin(helper, configManager, () => configurePromise),
       ],
     );
     result.capabilities.positionEncoding = 'utf-16';
@@ -490,7 +503,6 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
 
   connection.onInitialized(() => {
     server.initialized();
-    void configureHelper();
     startWatchers();
     const supportsWorkspaceConfig = Boolean((server.initializeParams as any)?.capabilities?.workspace?.configuration);
     if (supportsWorkspaceConfig) {
@@ -502,7 +514,7 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
           logIssues(resolved.issues);
           applyConfigToHelper();
           updateSyntheticTsconfig();
-          return configureHelper().then(() => refresh());
+          return queueConfigureHelper().then(() => refresh());
         })
         .catch((error) => {
           console.error(`[gohtml-lsp] workspace/configuration failed: ${String(error)}`);

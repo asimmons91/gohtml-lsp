@@ -230,8 +230,12 @@ func filePathFromURI(uri string) (string, error) {
 		if u.Host != "" && u.Host != "localhost" {
 			p = "/" + u.Host + p
 		}
-		if runtime.GOOS == "windows" && len(p) >= 3 && p[0] == '/' && p[2] == ':' {
-			p = p[1:]
+		if runtime.GOOS == "windows" {
+			if len(p) >= 3 && p[0] == '/' && p[2] == ':' {
+				p = strings.ToUpper(p[1:2]) + p[2:]
+			} else if len(p) >= 2 && p[1] == ':' {
+				p = strings.ToUpper(p[:1]) + p[1:]
+			}
 		}
 		return filepath.Clean(filepath.FromSlash(p)), nil
 	}
