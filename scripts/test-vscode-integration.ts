@@ -55,7 +55,7 @@ function sanitizedEnvironment(tempRoot: string, extra: NodeJS.ProcessEnv): NodeJ
   const keep = process.platform === 'win32' ? ['go.exe', 'gopls.exe'] : ['go', 'gopls'];
   const dirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
   const cleanDirs = dirs.filter((dir) => !commandExists(dir, hidden));
-  const allowedBin = path.join(tempRoot, 'allowed-bin');
+  const allowedBin = path.join(tempRoot, 'bin');
   fs.mkdirSync(allowedBin, { recursive: true });
   for (const name of keep) {
     const sourceDir = dirs.find((dir) => fs.existsSync(path.join(dir, name)));
@@ -144,29 +144,29 @@ function supportsOzoneHeadless(version: string): boolean {
 }
 
 function collectLogTail(tempRoot: string, maxChars = 12000): string {
-  const logsRoot = path.join(tempRoot, 'run-user-data', 'logs');
+  const logsRoot = path.join(tempRoot, 'rd', 'logs');
   if (!fs.existsSync(logsRoot)) return '(no VS Code logs)';
   const files: string[] = [];
   const walk = (dir: string): void => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(full);
-      else if (/\.log$/.test(entry.name) || /Go HTML Template LSP/.test(entry.name)) files.push(full);
+      else if (/gohtml-lsp|Go HTML Template LSP|[\\/]main\.log$/.test(full)) files.push(full);
     }
   };
   walk(logsRoot);
   const chunks: string[] = [];
   for (const file of files.sort()) {
     try {
-      const stat = fs.statSync(file);
-      if (stat.size > 2_000_000) continue;
-      chunks.push(`--- ${path.relative(tempRoot, file)} ---\n${fs.readFileSync(file, 'utf8')}`);
+      const text = fs.readFileSync(file, 'utf8');
+      const tail = text.length > 6000 ? text.slice(-6000) : text;
+      chunks.push(`--- ${path.relative(tempRoot, file)} ---\n${tail}`);
     } catch {
       // best effort
     }
   }
   const joined = chunks.join('\n');
-  return joined.length > maxChars ? joined.slice(-maxChars) : joined || '(no log files)';
+  return joined.length > maxChars ? joined.slice(-maxChars) : joined || '(no matching log files)';
 }
 
 async function main(): Promise<void> {
@@ -180,11 +180,12 @@ async function main(): Promise<void> {
     throw new Error('missing packages/vscode/out/extension.js; run npm run build:vscode first');
   }
 
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gohtml-vscode-integration-'));
-  const installedExtensionsDir = path.join(tempRoot, 'installed-extensions');
-  const userDataDir = path.join(tempRoot, 'user-data');
-  const cacheDir = path.join(tempRoot, 'cache');
-  const resultFile = path.join(tempRoot, 'result.json');
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ghl-'));
+  const installedExtensionsDir = path.join(tempRoot, 'ext');
+  const userDataDir = path.join(tempRoot, 'ud');
+  const runUserDataDir = path.join(tempRoot, 'rd');
+  const cacheDir = path.join(tempRoot, 'c');
+  const resultFile = path.join(tempRoot, 'r.json');
   fs.mkdirSync(installedExtensionsDir, { recursive: true });
   fs.mkdirSync(userDataDir, { recursive: true });
   fs.mkdirSync(cacheDir, { recursive: true });
@@ -200,6 +201,7 @@ async function main(): Promise<void> {
       ?? resolveCliPathFromVSCodeExecutablePath(vscodeExecutable, cliPlatform as any);
     const env = sanitizedEnvironment(tempRoot, {
       GOHTML_CACHE_DIR: cacheDir,
+      GOHTML_LSP_DEBUG: '1',
       GOHTML_VSCODE_TEST_FIXTURE: fixture,
       GOHTML_VSCODE_TEST_VERSION: version,
       GOHTML_VSCODE_TEST_RESULT: resultFile,
@@ -213,7 +215,7 @@ async function main(): Promise<void> {
     }
     // Reinstall/upgrade path is idempotent with --force.
     runCli(cliExecutable, [...installProfileArgs, '--install-extension', vsix, '--force'], ROOT, env);
-    const extractedDir = path.join(tempRoot, 'vsix-extracted');
+    const extractedDir = path.join(tempRoot, 'x');
     extractZip(vsix, extractedDir);
     const extractedManifest = path.join(extractedDir, 'extension', 'package.json');
     if (!fs.existsSync(extractedManifest)) {
@@ -222,7 +224,7 @@ async function main(): Promise<void> {
     // Keep the VSIX installed in installedExtensionsDir and launch the test
     // host with a minimal test-runner development extension. This exercises
     // the actually installed VSIX extension rather than a development copy.
-    const testRunnerDir = path.join(tempRoot, 'test-runner-extension');
+    const testRunnerDir = path.join(tempRoot, 'tr');
     fs.mkdirSync(testRunnerDir, { recursive: true });
     fs.writeFileSync(
       path.join(testRunnerDir, 'package.json'),
@@ -249,7 +251,7 @@ async function main(): Promise<void> {
       '--no-cached-data',
       '--disable-workspace-trust',
       `--extensions-dir=${installedExtensionsDir}`,
-      `--user-data-dir=${path.join(tempRoot, 'run-user-data')}`,
+      `--user-data-dir=${runUserDataDir}`,
       `--extensionDevelopmentPath=${testRunnerDir}`,
       `--extensionTestsPath=${suitePath}`,
     ];
