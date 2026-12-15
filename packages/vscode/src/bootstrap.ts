@@ -142,6 +142,16 @@ export function ensureExecutable(options: EnsureExecutableOptions): string {
   if (options.expectedSha256 && actualHash !== options.expectedSha256) {
     throw new Error('bundled gohtml-lsp executable hash does not match the packaged build manifest');
   }
+  if (actualHash) {
+    pruneStaleBootstrapsInternal({
+      storageRoot: options.storageRoot,
+      version: options.version,
+      target: options.target,
+      currentHash: actualHash,
+      now: options.now,
+      log: options.log,
+    });
+  }
   if (platform === 'win32') {
     return sourcePath;
   }

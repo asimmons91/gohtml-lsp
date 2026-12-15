@@ -343,10 +343,17 @@ test('Phase 5 bootstrap copies non-executable extensions safely and prunes stale
     const direct = path.join(temp, 'chmod-source');
     fs.copyFileSync(source, direct);
     fs.chmodSync(direct, 0o755);
+    const staleOnDirect = path.join(storageRoot, 'bin', '0.0.3', 'linux-x64', 'd'.repeat(64));
+    fs.mkdirSync(staleOnDirect, { recursive: true });
+    fs.writeFileSync(path.join(staleOnDirect, 'old'), 'old');
+    fs.utimesSync(staleOnDirect, oldTime, oldTime);
+    fs.utimesSync(path.dirname(staleOnDirect), oldTime, oldTime);
+    fs.utimesSync(path.dirname(path.dirname(staleOnDirect)), oldTime, oldTime);
     assert.equal(
-      ensureExecutable({ sourcePath: direct, storageRoot, version: '1.2.0', target: 'linux-x64', expectedSha256: sha256File(direct), platform: process.platform }),
+      ensureExecutable({ sourcePath: direct, storageRoot, version: '1.2.0', target: 'linux-x64', expectedSha256: sha256File(direct), platform: process.platform, now: () => Date.now() }),
       direct,
     );
+    assert.ok(!fs.existsSync(staleOnDirect), 'stale bootstrap directory must be pruned on direct execution too');
     assert.throws(
       () => ensureExecutable({ sourcePath: direct, storageRoot, version: '1.2.0', target: 'linux-x64', expectedSha256: '0'.repeat(64), platform: process.platform }),
       /hash does not match/,

@@ -11,8 +11,7 @@
     "url": "https://github.com/asimmons91/gohtml-lsp.git"
   },
   "engines": {
-    "vscode": "^1.91.0",
-    "node": ">=22"
+    "vscode": "^1.91.0"
   },
   "extensionKind": [
     "workspace"
