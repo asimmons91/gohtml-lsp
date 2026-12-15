@@ -30,7 +30,7 @@ Download one executable for your OS/architecture and verify it before running:
 
 The release also publishes `SHA256SUMS`, a CycloneDX SBOM, and `THIRD_PARTY_NOTICES.md`. Alpine/musl, BSD, and 32-bit targets are not supported.
 
-Linux/macOS example (replace the version and target for your platform):
+Linux example (replace the version and target for your platform; see the [installation guide](docs/install.md#download-and-verify) for macOS `shasum` and Windows PowerShell commands):
 
 ```bash
 curl -LO https://github.com/asimmons91/gohtml-lsp/releases/download/v1.1.0/gohtml-lsp-1.1.0-linux-x64
