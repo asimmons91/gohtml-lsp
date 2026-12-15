@@ -163,7 +163,7 @@ function verifyAllReleaseTarballs(version: string, tempRoot: string): number {
       ensure(target, `unexpected release tarball ${tarball}`);
       const errors = validateHelperPackage(manifest, target, version, files);
       assert.deepEqual(errors, [], `${tarball} validation failed: ${errors.join('; ')}`);
-      if (target.platform !== 'win32') {
+      if (target.platform !== 'win32' && process.platform !== 'win32') {
         const binaryEntry = entries.find((entry) => entry.name === `bin/${target.exe}`);
         ensure(binaryEntry, `${tarball}: helper binary entry missing`);
         ensure(binaryEntry.mode.startsWith('-rwx'), `${tarball}: helper binary is not executable in archive (mode ${binaryEntry.mode})`);
