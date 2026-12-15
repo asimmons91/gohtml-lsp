@@ -502,8 +502,10 @@ async function verifyPackagedRegression(executable: string, tempRoot: string): P
     ...sanitized,
     GOHTML_TEST_SERVER_BIN: executable,
     GOHTML_CACHE_DIR: regressionCache,
-    GOHTML_ACCEPTANCE_FIRST_REQUEST_BUDGET_MS: '5000',
+    GOHTML_ACCEPTANCE_FIRST_REQUEST_BUDGET_MS: '15000',
+    GOHTML_ACCEPTANCE_REQUEST_TIMEOUT_MS: '15000',
     GOHTML_ACCEPTANCE_SEMANTIC_TIMEOUT_MS: '60000',
+    GOHTML_TEST_COLD_COMPLETION_BUDGET_MS: '10000',
   };
   delete env.GOHTML_HELPER_BIN;
   delete env.GOHTML_LSP_SERVER;

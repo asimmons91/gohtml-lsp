@@ -38,8 +38,9 @@ test(
       client.didOpen(uri, 'html', text);
       const pos = posAtEnd(text, '{{ .Title }}', '{{ .Title'.length);
       const started = performance.now();
+      const requestTimeoutMs = Number(process.env.GOHTML_ACCEPTANCE_REQUEST_TIMEOUT_MS ?? 5000);
       const firstBudgetMs = Number(process.env.GOHTML_ACCEPTANCE_FIRST_REQUEST_BUDGET_MS ?? 2000);
-      const first = await client.completion(uri, pos, 5000);
+      const first = await client.completion(uri, pos, requestTimeoutMs);
       const firstMs = performance.now() - started;
       assert.ok(firstMs < firstBudgetMs, `first action completion blocked for ${firstMs}ms (budget ${firstBudgetMs}ms)`);
       let items: CompletionItem[] = first;
@@ -47,7 +48,7 @@ test(
       const deadline = Date.now() + semanticBudgetMs;
       while (!items.some((item) => item.label === 'Title') && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 75));
-        items = await client.completion(uri, pos, 5000);
+        items = await client.completion(uri, pos, requestTimeoutMs);
       }
       const semanticMs = performance.now() - started;
       assert.ok(items.some((item) => item.label === 'Title'), 'expected semantic Title completion from anonymous params struct');

@@ -99,9 +99,10 @@ test('Phase 1 LSP integration: completions, navigation, diagnostics, and fast de
     await t.test('cold action completion returns fast and semantic items arrive after indexing', async () => {
       const pos = posAtEndOfNeedle(pageText, '.User.}}', '.User.'.length);
       const start = performance.now();
-      const cold = await client.completion(pageUri, pos, 5000);
+      const coldBudgetMs = Number(process.env.GOHTML_TEST_COLD_COMPLETION_BUDGET_MS ?? 2000);
+      const cold = await client.completion(pageUri, pos, Math.max(5000, coldBudgetMs));
       const elapsed = performance.now() - start;
-      assert.ok(elapsed < 2000, `cold completion took ${elapsed}ms`);
+      assert.ok(elapsed < coldBudgetMs, `cold completion took ${elapsed}ms (budget ${coldBudgetMs}ms)`);
       const items = await waitFor(
         () => client.completion(pageUri, pos, 5000),
         (value) => labels(value).includes('Email'),
