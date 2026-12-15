@@ -197,16 +197,22 @@ func (m *Manager) Hover(uri, text string, protoPos protocol.Position) protocol.H
 			sites := index.SitesByFile[filePath]
 			site := chooseSite(sites, filePath)
 			if site == nil {
-				return protocol.HoverResult{Status: "unknown", Reason: "no dot type available for this template file"}
+				return protocol.HoverResult{Status: "unknown", Reason: fmt.Sprintf("no dot type available for this template file (no site; sites=%d)", len(sites))}
 			}
 			base := typeSet{}
-			if env, ok := flowEnvAt(); ok {
+			env, flowOK := flowEnvAt()
+			if flowOK {
 				base = env.dot
 			} else if site.RootType != nil {
 				base = typeSetOf(site.RootType)
 			}
 			if base.empty() {
-				return protocol.HoverResult{Status: "unknown", Reason: "no dot type available for this template file"}
+				set := primarySetForFile(index, filePath)
+				setSites := 0
+				if set != nil {
+					setSites = len(set.Sites)
+				}
+				return protocol.HoverResult{Status: "unknown", Reason: fmt.Sprintf("no dot type available for this template file (flowOK=%v siteRoot=%v file=%q siteFile=%q sets=%d setSites=%d)", flowOK, site.RootType != nil, filePath, site.File, len(index.SetsByFile[filePath]), setSites)}
 			}
 			current := base
 			for idx, segment := range chain {
