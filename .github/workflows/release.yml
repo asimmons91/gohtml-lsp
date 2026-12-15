@@ -171,7 +171,7 @@ jobs:
           go-version: '1.27.4'
 
       - run: npm ci
-      - run: npm run build:server
+      - run: npm run build
 
       - uses: actions/download-artifact@v8
         with:
@@ -264,7 +264,7 @@ jobs:
         run: find dist -maxdepth 1 -type f -name 'gohtml-lsp-*' ! -name '*.exe' -exec chmod +x {} +
 
       - run: npm ci
-      - run: npm run build:server
+      - run: npm run build
       - run: npm run corpus:fetch
       - run: npm run test:binary -- --target ${{ matrix.label }} --report binary-report-${{ matrix.label }}.json
       - name: Record binary verification measurements
@@ -332,7 +332,7 @@ jobs:
         run: find dist -maxdepth 1 -type f -name 'gohtml-lsp-*' ! -name '*.exe' -exec chmod +x {} +
 
       - run: npm ci
-      - run: npm run build:server
+      - run: npm run build
       - run: npm run corpus:fetch
       - run: npm run test:binary -- --target linux-x64 --report binary-report-linux-x64-go${{ matrix.go }}-nvim${{ matrix.neovim }}.json
       - name: Record binary verification measurements

@@ -357,7 +357,8 @@ test('binary release and CI workflows enforce build matrix, canonical clean-inst
   assert.match(release, /neovim: 'v0\.11\.0'[\s\S]*neovim: 'v0\.12\.0'[\s\S]*neovim: 'v0\.13\.0'/);
   assert.match(release, /--report binary-report-/);
   assert.match(release, /binary-report-summary\.mjs/);
-  assert.ok((release.match(/npm run build:server/g) ?? []).length >= 3, 'release verification jobs must build the server bundle before secret scanning');
+  assert.ok((release.match(/run: npm run build\n/g) ?? []).length >= 4, 'release verification jobs must build the server bundle before secret scanning');
+  assert.match(release, /finalize:[\s\S]*run: npm run build\n/);
   assert.ok((release.match(/npm run corpus:fetch/g) ?? []).length >= 2, 'release binary jobs must fetch the pinned corpus for packaged acceptance coverage');
   assert.equal((release.match(/uses: actions\/checkout@v4/g) ?? []).length, 6);
   assert.equal((release.match(/persist-credentials: false/g) ?? []).length, 6);
@@ -380,7 +381,7 @@ test('binary release and CI workflows enforce build matrix, canonical clean-inst
   assert.match(ci, /Restore Unix executable modes after artifact download/);
   assert.match(ci, /pack:binary:finalize/);
   assert.match(ci, /verify:binary -- --metadata-only/);
-  assert.match(ci, /npm run build:server/);
+  assert.match(ci, /release-dry-run:[\s\S]*run: npm run build\n/);
   assert.ok((ci.match(/npm run corpus:fetch/g) ?? []).length >= 2, 'CI binary jobs must fetch the pinned corpus for packaged acceptance coverage');
   assert.match(ci, /npm run corpus:scan/);
   assert.match(ci, /npm run perf:measure/);
