@@ -1,6 +1,6 @@
 # Phase 4 Requirements — V1.1 Single-Binary Distribution
 
-- **Status:** Requirements defined — implementation pending after the Phase 3 V1 release
+- **Status:** Implemented — single-binary packaging/verification/docs complete; six-target canonical CI and RC/final release validation pending. SPK1 comparative-prototype measurements for rejected candidates are recorded as an accepted evaluation-only scope deviation in ADR-0003/report per the project-owner packaging decision (official Node 26 SEA selected).
 - **Date:** 2026-12-15
 - **Parent roadmap:** [High-Level Roadmap to V1](roadmap.md)
 - **Phase 3 baseline:** [Phase 3 Requirements](phase-3-requirements.md) and [Phase 3 Report](phase-3-report.md)
@@ -170,9 +170,10 @@ No tarballs, `node_modules` dependency on the user's filesystem, external helper
 From the production workspace root (existing commands plus Phase 4 binary commands; exact script names may be implemented as documented):
 
 - `npm ci`, `npm run typecheck`, `npm run test:go`, `npm test`, `npm run test:neovim`, `npm run test:all`, `npm run test:pack` (source/dev coverage as retained)
-- `npm run pack:binary` (build six V1.1 executables + checksums/SBOM/notices/release notes)
+- `npm run pack:binary` (full signed six-target V1.1 build + checksums/SBOM/notices/release notes; requires native macOS for Darwin signing or native CI artifact aggregation)
+- `npm run pack:binary:dev` (local non-macOS development equivalent using `--allow-unsigned-darwin` + explicit dev finalization for metadata checks; never used for release publication)
 - `npm run test:binary` (validate all artifacts, embedded payloads, checksums, signing, clean-install/LSP/Neovim/no-Node/helper-cache/plugin-extraction checks)
-- `npm run test:release` (binary-release gate: pack + verify binary artifact contract; replaces Phase 3 tarball release verification)
+- `npm run test:release` (local binary-release dry-run: `pack:binary:dev` + binary verification; tag release gate uses the native six-target CI/release matrix including finalize/metadata dry-run)
 - `npm run check:licenses`, `npm run check:notices`, `npm run check:security`
 - `npm run corpus:scan`, `npm run perf:measure`
 

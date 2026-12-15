@@ -31,7 +31,13 @@ for (const name of fs.readdirSync(packDir)) {
   }
 }
 
+const stagedLicense = path.join(serverDir, 'LICENSE');
+const licenseExisted = fs.existsSync(stagedLicense);
+const rootLicense = path.join(root, 'LICENSE');
+
 try {
+  // Keep one source LICENSE in the repository while ensuring npm pack ships it in the preview tarball.
+  if (!licenseExisted) fs.copyFileSync(rootLicense, stagedLicense);
   const output = execFileSync(npm, ['pack', '--workspace', '@gohtml/language-server', '--pack-destination', packDir], {
     cwd: root,
     encoding: 'utf8',
@@ -55,6 +61,7 @@ try {
   }
   console.log(`Created ${path.relative(root, tarball)} (helper: ${platformLabel})`);
 } finally {
+  if (!licenseExisted) fs.rmSync(stagedLicense, { force: true });
   fs.rmSync(binDir, { recursive: true, force: true });
   const binRoot = path.join(serverDir, 'bin');
   if (fs.existsSync(binRoot) && fs.readdirSync(binRoot).length === 0) fs.rmdirSync(binRoot);

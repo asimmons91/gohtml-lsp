@@ -14,8 +14,11 @@
 - **Formatting is opt-in:** the conservative formatter and optional Prettier are off by default; Prettier applies only to action-free CSS/JS blocks and honors custom delimiters for action detection. Formatting capability remains statically advertised with a no-op when disabled.
 - **Diagnostics transport:** pull-capable clients (Neovim 0.12+) use pull diagnostics; older clients use push fallback. The server never publishes both transports to one client.
 
-### V1 distribution and environment
+### V1.1 single-binary distribution and environment
 
-- **GitHub Releases only:** V1 does not publish packages to the public npm registry and does not provide official Mason registry or upstream nvim-lspconfig packages. Install the server and matching helper tarballs from GitHub Releases and configure Neovim manually as documented in `packages/language-server/README.md`.
-- **Runtime requirements:** Node 26 LTS (`>=26.13.1 <27`), Go 1.25–1.27, and Neovim 0.11–0.13 are supported. `gopls` is installed and managed separately for ordinary `.go` files; the template server never spawns or proxies it.
-- **Platform packages:** six native helper targets are published (Linux/macOS/Windows on x64/arm64). Unsupported platforms can still install the server and use the `go -C gohelper install ./cmd/gohtml-go-helper` fallback with `GOHTML_HELPER_BIN`/`helper.path`, or degrade with HTML/CSS/TypeScript/template syntax still available.
+- **GitHub Releases single executable only:** V1.1 retires the V1 server/helper tarballs and `npm install` path. Public npm, Mason registry packages, and upstream nvim-lspconfig entries are not provided.
+- **End-user prerequisites:** Go 1.25–1.27 and `gopls` must already be installed for Go analysis and regular `.go` editing. They are not bundled and are never installed automatically.
+- **Embedded Node runtime:** each executable embeds stock Node.js `26.13.1`; the executable size is dominated by the stock Node runtime. Linux/macOS targets exceed the 150 MB SHOULD target (Linux x64 ~163.2 MB/155.6 MiB, Linux arm64 ~162.7 MB/155.2 MiB, macOS x64 ~162.2 MB/154.6 MiB, macOS arm64 ~157.9 MB/150.6 MiB — accepted/documented deviation); Windows builds are ~112.8 MB/107.6 MiB (x64) and ~100.6 MB/95.9 MiB (arm64). No Alpine/musl target is provided.
+- **Signing caveats:** macOS executables/embedded helpers are ad-hoc signed (Gatekeeper may require right-click Open or removing quarantine); Windows executables are unsigned and may show SmartScreen warnings. Verify `SHA256SUMS` and GitHub attestations before running.
+- **Plugin extraction is manual:** `--extract-plugin <dir>` writes the embedded `packages/nvim` tree; users add the runtimepath entry and `require('gohtml').setup({...})` / `cmd = { '/abs/path/to/gohtml-lsp', '--stdio' }` manually. The executable does not edit Neovim config.
+- **Helper cache:** the embedded helper is extracted to a per-user cache keyed by app version/target/hash; `GOHTML_CACHE_DIR`, `helper.path`, and `GOHTML_HELPER_BIN` overrides remain available. Missing/failed extraction degrades semantic features with clear health/diagnostics behavior.

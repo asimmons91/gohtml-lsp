@@ -1,5 +1,5 @@
--- Headless Neovim clean-install smoke test for released tarballs.
--- Run through scripts/verify-release.ts.
+-- Headless Neovim clean-install smoke test for released binaries/tarballs.
+-- Run through scripts/verify-binary.ts (binary mode) or scripts/verify-release.ts (source tarball mode).
 
 local function fail(msg)
   io.stderr:write('RELEASE_SMOKE_FAIL: ' .. tostring(msg) .. '\n')
@@ -10,8 +10,15 @@ local function assert_true(cond, msg)
   if not cond then fail(msg) end
 end
 
-local node = assert(vim.env.GOHTML_NODE, 'GOHTML_NODE missing')
-local server_entry = assert(vim.env.GOHTML_SERVER_ENTRY, 'GOHTML_SERVER_ENTRY missing')
+local server_bin = vim.env.GOHTML_SERVER_BIN
+local node = vim.env.GOHTML_NODE
+local server_entry = vim.env.GOHTML_SERVER_ENTRY
+if server_bin and server_bin ~= '' then
+  assert_true(server_entry == nil or server_entry == '', 'set either GOHTML_SERVER_BIN or GOHTML_SERVER_ENTRY, not both')
+else
+  node = assert(node, 'GOHTML_NODE missing')
+  server_entry = assert(server_entry, 'GOHTML_SERVER_ENTRY missing')
+end
 local project_dir = assert(vim.env.GOHTML_PROJECT_DIR, 'GOHTML_PROJECT_DIR missing')
 local nvim_runtime = assert(vim.env.GOHTML_RUNTIME, 'GOHTML_RUNTIME missing')
 local result_file = assert(vim.env.GOHTML_RESULT_FILE, 'GOHTML_RESULT_FILE missing')
@@ -22,7 +29,7 @@ vim.opt.runtimepath:prepend(nvim_runtime)
 vim.cmd('filetype on')
 
 require('gohtml').setup({
-  cmd = { node, server_entry, '--stdio' },
+  cmd = server_bin and { server_bin, '--stdio' } or { node, server_entry, '--stdio' },
 })
 
 local function clients_for(bufnr)
@@ -100,8 +107,9 @@ end
 
 local function main()
   local page_buf, client = open_file(project_dir .. '/page.gotmpl')
+  local version_cmd = server_bin and { server_bin, '--version' } or { node, server_entry, '--version' }
   local summary = {
-    server_version = vim.trim(vim.fn.system({ node, server_entry, '--version' })),
+    server_version = vim.trim(vim.fn.system(version_cmd)),
     encoding = client.offset_encoding,
   }
   assert_true(client.offset_encoding == 'utf-16', 'offset_encoding=' .. tostring(client.offset_encoding))
@@ -157,12 +165,13 @@ local function main()
   local items = health.run({ root_dir = project_dir })
   local helper_ok = false
   local packaged_ok = false
+  local helper_marker = server_bin and 'Embedded helper binary available' or 'Packaged helper binary available'
   for _, item in ipairs(items) do
     if item.level == 'error' then fail('health error: ' .. tostring(item.msg) .. ' ' .. tostring(item.detail or '')) end
     if item.level == 'ok' and item.msg:find('Go helper handshake succeeded', 1, true) then helper_ok = true end
-    if item.level == 'ok' and item.msg:find('Packaged helper binary available', 1, true) then packaged_ok = true end
+    if item.level == 'ok' and item.msg:find(helper_marker, 1, true) then packaged_ok = true end
   end
-  assert_true(packaged_ok, 'health did not detect packaged helper: ' .. vim.inspect(items))
+  assert_true(packaged_ok, 'health did not detect packaged/embedded helper: ' .. vim.inspect(items))
   assert_true(helper_ok, 'health helper handshake did not succeed: ' .. vim.inspect(items))
   local check_ok, check_err = pcall(vim.cmd, 'checkhealth gohtml_lsp')
   assert_true(check_ok, 'checkhealth command failed: ' .. tostring(check_err))

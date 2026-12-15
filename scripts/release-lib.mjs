@@ -77,6 +77,31 @@ export function expectedReleaseAssets(version) {
   };
 }
 
+export function binaryExecutableName(version, targetOrLabel) {
+  validateVersion(version);
+  const target = typeof targetOrLabel === 'string'
+    ? TARGETS.find((candidate) => candidate.label === targetOrLabel)
+    : targetOrLabel;
+  if (!target) throw new Error(`unsupported target label: ${String(targetOrLabel)}`);
+  const suffix = target.platform === 'win32' ? '.exe' : '';
+  return `gohtml-lsp-${version}-${target.label}${suffix}`;
+}
+
+export function expectedBinaryReleaseAssets(version) {
+  validateVersion(version);
+  const executables = TARGETS.map((target) => binaryExecutableName(version, target));
+  const sbom = `gohtml-lsp-${version}.cdx.json`;
+  return {
+    executables,
+    sbom,
+    notices: 'THIRD_PARTY_NOTICES.md',
+    checksums: 'SHA256SUMS',
+    releaseNotes: 'RELEASE_NOTES.md',
+    uploadable: [...executables, sbom, 'THIRD_PARTY_NOTICES.md', 'SHA256SUMS'],
+    checksummed: [...executables, sbom, 'THIRD_PARTY_NOTICES.md'],
+  };
+}
+
 export function platformPackageDir(label) {
   return path.join(ROOT, 'packages', `platform-${label}`);
 }
@@ -266,12 +291,11 @@ export function validateHelperPackage(manifest, target, version, files = []) {
     errors.push(`helper package cpu must be [${target.arch}]`);
   }
   const expectedBinary = `bin/${target.exe}`;
-  const allowed = new Set([expectedBinary, 'LICENSE', 'package.json']);
+  const allowed = new Set([expectedBinary, 'package.json']);
   const normalizedFiles = files.map((file) => String(file).replace(/\\/g, '/'));
   if (!normalizedFiles.includes(expectedBinary)) {
     errors.push(`helper tarball is missing ${expectedBinary}`);
   }
-  if (!normalizedFiles.includes('LICENSE')) errors.push('helper tarball is missing LICENSE');
   for (const file of normalizedFiles) {
     if (!allowed.has(file)) {
       errors.push(`helper tarball ${target.label} contains disallowed file: ${file}`);

@@ -18,9 +18,15 @@ export function renderNotices(inventory) {
   const lines = [];
   lines.push('# Third-Party Notices');
   lines.push('');
-  lines.push('gohtml-lsp is licensed under the MIT License. See `LICENSE` for the project license text.');
+  lines.push('gohtml-lsp is licensed under the MIT License. The repository `LICENSE` file is also embedded in each standalone executable and extracted alongside the Neovim plugin.');
   lines.push('');
   lines.push(`Release version: ${inventory.version}`);
+  lines.push('');
+  lines.push('## Project license (MIT)');
+  lines.push('');
+  lines.push('```text');
+  lines.push(inventory.projectLicense.licenseText.trimEnd());
+  lines.push('```');
   lines.push('');
   lines.push('## Shipped npm packages');
   lines.push('');
@@ -39,6 +45,14 @@ export function renderNotices(inventory) {
     lines.push(pkg.licenseText.trimEnd());
     lines.push('```');
     lines.push('');
+    for (const notice of pkg.noticeFiles ?? []) {
+      lines.push(`##### ${notice.file}`);
+      lines.push('');
+      lines.push('```text');
+      lines.push(notice.text.trimEnd());
+      lines.push('```');
+      lines.push('');
+    }
   }
   for (const pkg of inventory.npmPackages) {
     lines.push(`#### ${pkg.name}@${pkg.version} (${pkg.license})`);
@@ -47,7 +61,23 @@ export function renderNotices(inventory) {
     lines.push(pkg.licenseText.trimEnd());
     lines.push('```');
     lines.push('');
+    for (const notice of pkg.noticeFiles ?? []) {
+      lines.push(`##### ${notice.file}`);
+      lines.push('');
+      lines.push('```text');
+      lines.push(notice.text.trimEnd());
+      lines.push('```');
+      lines.push('');
+    }
   }
+  lines.push('## Embedded Node.js runtime');
+  lines.push('');
+  lines.push(`Component: \`${inventory.nodeRuntime.name}@${inventory.nodeRuntime.version}\` (${inventory.nodeRuntime.license}); source: \`${inventory.nodeRuntime.licenseFile}\`.`);
+  lines.push('');
+  lines.push('```text');
+  lines.push(inventory.nodeRuntime.licenseText.trimEnd());
+  lines.push('```');
+  lines.push('');
   lines.push('## Go modules linked by the native helper');
   lines.push('');
   lines.push('| Module | Version | License |');
@@ -65,6 +95,14 @@ export function renderNotices(inventory) {
     lines.push(mod.licenseText.trimEnd());
     lines.push('```');
     lines.push('');
+    for (const notice of mod.noticeFiles ?? []) {
+      lines.push(`##### ${notice.file}`);
+      lines.push('');
+      lines.push('```text');
+      lines.push(notice.text.trimEnd());
+      lines.push('```');
+      lines.push('');
+    }
   }
   lines.push('## Go html/template escaping fork');
   lines.push('');

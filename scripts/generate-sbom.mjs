@@ -49,6 +49,7 @@ function buildComponents(version, inventory) {
     ...inventory.projectPackages.map((pkg) => componentFromPackage(pkg)),
     ...inventory.npmPackages.map((pkg) => componentFromPackage(pkg)),
     ...inventory.goModules.map(componentFromGoModule),
+    componentFromPackage(inventory.nodeRuntime),
     {
       type: 'library',
       'bom-ref': inventory.escapeFork.bomRef,
@@ -120,6 +121,14 @@ export function validateSbom(sbom, version, inventory = collectReleaseInventory(
   if (rootLicenseIds.length !== 1 || rootLicenseIds[0] !== 'MIT') errors.push('SBOM metadata.component license must be MIT');
 
   const components = Array.isArray(sbom.components) ? sbom.components : [];
+  if (!inventory || typeof inventory !== 'object' || !Array.isArray(inventory.projectPackages) || !Array.isArray(inventory.npmPackages) || !Array.isArray(inventory.goModules) || !inventory.escapeFork) {
+    errors.push('SBOM inventory incomplete');
+    return errors;
+  }
+  if (!inventory.nodeRuntime) {
+    errors.push('SBOM inventory missing embedded Node runtime');
+    return errors;
+  }
   const expectedComponents = buildComponents(version, inventory);
   const expectedByKey = new Map(expectedComponents.map((component) => [`${component.name}@${component.version}`, component]));
   const byName = new Map();

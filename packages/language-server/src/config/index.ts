@@ -502,16 +502,48 @@ export function delimitersForFile(config: GohtmlConfig, filePath: string, rootPa
   return { left: config.delimiters.left, right: config.delimiters.right };
 }
 
-export function parseCliArgs(argv: string[]): { configPath?: string; help: boolean; version: boolean } {
+export interface ParsedCliArgs {
+  configPath?: string;
+  help: boolean;
+  version: boolean;
+  extractPlugin?: string;
+  force: boolean;
+  printHelperPath: boolean;
+  printManifest: boolean;
+}
+
+export function parseCliArgs(argv: string[]): ParsedCliArgs {
   let configPath: string | undefined;
   let help = false;
   let version = false;
+  let extractPlugin: string | undefined;
+  let force = false;
+  let printHelperPath = false;
+  let printManifest = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--config' || arg === '-c') {
       configPath = argv[++i];
     } else if (arg.startsWith('--config=')) {
       configPath = arg.slice('--config='.length);
+    } else if (arg === '--extract-plugin') {
+      const next = argv[i + 1];
+      if (next !== undefined && next !== '' && !next.startsWith('-')) {
+        extractPlugin = next;
+        i++;
+      } else {
+        // Do not consume another option as a directory name; --force and other
+        // flags remain independent, and the CLI reports the missing directory.
+        extractPlugin = '';
+      }
+    } else if (arg.startsWith('--extract-plugin=')) {
+      extractPlugin = arg.slice('--extract-plugin='.length);
+    } else if (arg === '--force') {
+      force = true;
+    } else if (arg === '--print-helper-path') {
+      printHelperPath = true;
+    } else if (arg === '--print-manifest') {
+      printManifest = true;
     } else if (arg === '--help' || arg === '-h') {
       help = true;
     } else if (arg === '--version' || arg === '-v') {
@@ -519,7 +551,7 @@ export function parseCliArgs(argv: string[]): { configPath?: string; help: boole
     }
     // --stdio and unknown editor plumbing flags are ignored by the LSP stdio transport.
   }
-  return { configPath, help, version };
+  return { configPath, help, version, extractPlugin, force, printHelperPath, printManifest };
 }
 
 export interface ConfigManagerOptions {

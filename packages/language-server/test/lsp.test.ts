@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -98,9 +99,10 @@ test('Phase 1 LSP integration: completions, navigation, diagnostics, and fast de
     await t.test('cold action completion returns fast and semantic items arrive after indexing', async () => {
       const pos = posAtEndOfNeedle(pageText, '.User.}}', '.User.'.length);
       const start = performance.now();
-      const cold = await client.completion(pageUri, pos, 5000);
+      const coldBudgetMs = Number(process.env.GOHTML_TEST_COLD_COMPLETION_BUDGET_MS ?? 2000);
+      const cold = await client.completion(pageUri, pos, Math.max(5000, coldBudgetMs));
       const elapsed = performance.now() - start;
-      assert.ok(elapsed < 2000, `cold completion took ${elapsed}ms`);
+      assert.ok(elapsed < coldBudgetMs, `cold completion took ${elapsed}ms (budget ${coldBudgetMs}ms)`);
       const items = await waitFor(
         () => client.completion(pageUri, pos, 5000),
         (value) => labels(value).includes('Email'),
@@ -381,7 +383,7 @@ func main() {
     throw error;
   } finally {
     await client.dispose();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -465,7 +467,7 @@ func main() {
     throw error;
   } finally {
     await client.dispose();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -554,7 +556,7 @@ func main() {
     throw error;
   } finally {
     await client.dispose();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -578,10 +580,76 @@ func main() {
     'page.gotmpl': '<p>{{.Title}}</p>\n',
   });
   const logPath = path.join(root, 'helper.log');
-  const stubPath = path.join(root, 'stub-helper.mjs');
-  fs.writeFileSync(
-    stubPath,
-    `#!/usr/bin/env node
+  const packagedWindows = Boolean(process.env.GOHTML_TEST_SERVER_BIN) && process.platform === 'win32';
+  let stubPath = path.join(root, 'stub-helper.mjs');
+  if (packagedWindows) {
+    // Packaged Windows SEA cannot use process.execPath (the SEA binary) to run
+    // a JS helper stub override, so compile a tiny native Go helper stub instead.
+    stubPath = path.join(root, 'stub-helper.exe');
+    const stubSource = path.join(root, 'stub-helper.go');
+    fs.writeFileSync(
+      stubSource,
+      `package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"os"
+)
+
+func main() {
+	logPath := ${JSON.stringify(logPath)}
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer logFile.Close()
+	scanner := bufio.NewScanner(os.Stdin)
+	encoder := json.NewEncoder(os.Stdout)
+	for scanner.Scan() {
+		line := scanner.Bytes()
+		if len(line) == 0 {
+			continue
+		}
+		var req struct {
+			ID     json.RawMessage \`json:"id"\`
+			Method string          \`json:"method"\`
+		}
+		if err := json.Unmarshal(line, &req); err != nil {
+			continue
+		}
+		var result any
+		switch req.Method {
+		case "initialize":
+			result = map[string]any{"protocolVersion": "0.3.0", "helperVersion": "stub", "capabilities": map[string]any{}}
+		case "configure":
+			_, _ = logFile.WriteString("configure\\n")
+			result = map[string]any{"ok": true}
+		case "parseTemplate":
+			result = map[string]any{"actions": []any{}, "diagnostics": []any{}}
+		case "diagnostics":
+			result = map[string]any{"diagnostics": []any{}}
+		case "completeAction":
+			result = map[string]any{"status": "indexing", "items": []any{}, "indexing": true}
+		case "hover":
+			result = map[string]any{"status": "none"}
+		case "definition":
+			result = map[string]any{"status": "none", "locations": []any{}}
+		case "format":
+			result = map[string]any{"text": "", "changed": false}
+		case "shutdown":
+			result = nil
+		}
+		_ = encoder.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result})
+	}
+}
+`,
+    );
+    execFileSync('go', ['build', '-o', stubPath, stubSource], { cwd: root, env: { ...process.env, CGO_ENABLED: '0' }, stdio: 'pipe' });
+  } else {
+    fs.writeFileSync(
+      stubPath,
+      `#!${process.execPath}
 import fs from 'node:fs';
 import readline from 'node:readline';
 
@@ -614,9 +682,10 @@ rl.on('line', (line) => {
   process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result }) + '\\n');
 });
 `,
-    { mode: 0o755 },
-  );
-  fs.chmodSync(stubPath, 0o755);
+      { mode: 0o755 },
+    );
+    fs.chmodSync(stubPath, 0o755);
+  }
   const client = new LspTestClient({
     serverEntry: SERVER_ENTRY,
     cwd: REPO_ROOT,
@@ -653,7 +722,7 @@ rl.on('line', (line) => {
     throw error;
   } finally {
     await client.dispose();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -684,7 +753,7 @@ test('single-file template outside a Go module uses file-directory fallback', as
     throw error;
   } finally {
     await client.dispose();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -743,7 +812,7 @@ func main() {
     throw error;
   } finally {
     await client.dispose();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -802,7 +871,7 @@ func main() {
     throw error;
   } finally {
     await client.dispose();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -870,7 +939,7 @@ func main() {
     throw error;
   } finally {
     await client.dispose();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -935,7 +1004,7 @@ func main() {
     throw error;
   } finally {
     await client.dispose();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -954,7 +1023,8 @@ test('helper outage degrades fast while HTML/CSS/TS and local template syntax ke
     const pos = posAtEndOfNeedle(pageText, '.User.}}', '.User.'.length);
     const start = performance.now();
     const items = await client.completion(pageUri, pos, 5000);
-    assert.ok(performance.now() - start < 1500);
+    const outageBudgetMs = Number(process.env.GOHTML_TEST_HELPER_OUTAGE_BUDGET_MS ?? 1500);
+    assert.ok(performance.now() - start < outageBudgetMs, `helper outage completion exceeded ${outageBudgetMs}ms budget`);
     assert.deepEqual(labels(items), []);
 
     const lines = pageText.split('\n');

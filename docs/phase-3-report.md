@@ -77,6 +77,8 @@ From the workspace root on Linux x64 (Node 26.13.1, Go 1.27.4, Neovim 0.13.0, 20
 | LIC1–LIC2 / SEC1–SEC2 license/SBOM/security | MIT LICENSE files, full notices with real license texts, CycloneDX 1.5 SBOM generation/validation (stale/extra component rejection), license allowlist check, `check:security`, workspace-trust/security docs, least-privilege release workflow with OIDC attestations | Final release asset/SBOM/attestation verification |
 | DOC1–DOC4 documentation/support/report | Updated README, compatibility matrix, known limitations, release notes template/generator, release checklist, issue templates, this report, roadmap/AGENTS links | Final `v1.0.0` release notes/asset checksums and final report state after release |
 
+> **V1.1 note:** Phase 4 replaces the V1 tarball distribution described here with six standalone executables embedding stock Node 26, the Go helper, and the Neovim plugin; V1 tarball release artifacts/install path are retired in V1.1. See [Phase 4 Requirements](phase-4-requirements.md) and [Phase 4 Report](phase-4-report.md). This Phase 3 report remains the historical V1 baseline.
+
 ## 5. Pending Phase 3 exit gate
 
 - [ ] Complete PR review workflow (two rounds) and merge to `main`; confirm all GitHub-hosted CI jobs (including six-target clean-install matrix and compatibility jobs) are green.

@@ -18,11 +18,9 @@ body:
   - type: input
     id: node_version
     attributes:
-      label: Node version
-      description: Output of `node --version`
-      placeholder: v26.13.1
-    validations:
-      required: true
+      label: Embedded Node runtime (or source Node version)
+      description: Standalone executable users should paste the embedded Node version from `gohtml-lsp --print-manifest`; source-checkout users can run `node --version`.
+      placeholder: 26.13.1 (from --print-manifest)
   - type: input
     id: go_version
     attributes:
@@ -50,20 +48,26 @@ body:
     attributes:
       label: Installation method
       options:
-        - GitHub Release tarball (server + matching helper tarball)
-        - GitHub Release tarball + go install helper fallback
+        - GitHub Release standalone executable (V1.1)
         - Source checkout / local development
+        - V1 tarball/older install (legacy)
         - Other
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: gohtml-lsp version
-      description: Output of `gohtml-lsp --version`
-      placeholder: gohtml-lsp 1.0.0
+      label: gohtml-lsp version and executable target
+      description: Output of `gohtml-lsp --version` and `--print-manifest` target/runtime info
+      placeholder: gohtml-lsp 1.1.0 (linux-x64, embedded Node 26.13.1)
     validations:
       required: true
+  - type: input
+    id: cache_plugin
+    attributes:
+      label: Helper cache / plugin extraction details
+      description: Cache directory (`GOHTML_CACHE_DIR` or default), extracted plugin path, and whether `--extract-plugin`/`--print-helper-path` succeeded
+      placeholder: ~/.cache/gohtml-lsp/1.1.0/linux-x64/<hash>/gohtml-go-helper; plugin at ~/.local/share/nvim/gohtml-lsp
   - type: textarea
     id: config
     attributes:

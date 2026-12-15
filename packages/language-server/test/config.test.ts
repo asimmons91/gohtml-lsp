@@ -158,14 +158,33 @@ test('ConfigManager reloads project file and keeps precedence', () => {
   assert.equal(reloaded.projectFile, path.join(dir, '.gohtml-lsp.json'));
 });
 
-test('CLI parsing understands stdio, config, help, and version flags', () => {
-  assert.deepEqual(parseCliArgs(['--stdio']), { configPath: undefined, help: false, version: false });
+test('CLI parsing understands stdio, config, help, version, and plugin/helper flags', () => {
+  assert.deepEqual(parseCliArgs(['--stdio']), {
+    configPath: undefined,
+    help: false,
+    version: false,
+    extractPlugin: undefined,
+    force: false,
+    printHelperPath: false,
+    printManifest: false,
+  });
   assert.equal(parseCliArgs(['--config', 'x.json']).configPath, 'x.json');
   assert.equal(parseCliArgs(['--config=y.json']).configPath, 'y.json');
   const help = parseCliArgs(['--help']);
   assert.equal(help.help, true);
   const version = parseCliArgs(['--version']);
   assert.equal(version.version, true);
+  assert.equal(parseCliArgs(['--extract-plugin', '/tmp/plugin']).extractPlugin, '/tmp/plugin');
+  assert.equal(parseCliArgs(['--extract-plugin=/tmp/plugin', '--force']).force, true);
+  const optionBeforeDir = parseCliArgs(['--extract-plugin', '--force', '/tmp/plugin']);
+  assert.equal(optionBeforeDir.extractPlugin, '');
+  assert.equal(optionBeforeDir.force, true);
+  const optionAfterFlag = parseCliArgs(['--extract-plugin', '--config', 'x.json']);
+  assert.equal(optionAfterFlag.extractPlugin, '');
+  assert.equal(optionAfterFlag.configPath, 'x.json');
+  assert.equal(parseCliArgs(['--extract-plugin=-leading-dash', '--force']).extractPlugin, '-leading-dash');
+  assert.equal(parseCliArgs(['--print-helper-path']).printHelperPath, true);
+  assert.equal(parseCliArgs(['--print-manifest']).printManifest, true);
 });
 
 // Compile-time guard that the public type stays usable.

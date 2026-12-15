@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-15T01:10:36.952Z",
+  "generatedAt": "2026-12-15T07:47:51.092Z",
   "environment": {
     "platform": "linux",
     "arch": "x64",
@@ -38,21 +38,21 @@
       },
       "completionLatencyMs": {
         "count": 19,
-        "p50Ms": 0.3,
+        "p50Ms": 0.4,
         "p95Ms": 0.6,
         "maxMs": 0.6
       },
       "parseLatencyMs": {
         "count": 15,
         "p50Ms": 0.2,
-        "p95Ms": 0.6,
-        "maxMs": 0.6
+        "p95Ms": 0.3,
+        "maxMs": 0.3
       },
-      "indexReadyMs": 650.5,
+      "indexReadyMs": 22703.4,
       "indexState": "ready",
       "candidatePackages": 2,
       "indexedPackages": 2,
-      "helperError": "Hugo adapter found no template files in layouts",
+      "helperError": null,
       "helperFailure": null,
       "notes": "Phase 1 medium acceptance project. Static multi-file login/flashes set with define/template usage; dynamic page templates remain partial and must not produce false diagnostics."
     },
@@ -84,16 +84,16 @@
       "completionLatencyMs": {
         "count": 8,
         "p50Ms": 0.3,
-        "p95Ms": 0.6,
-        "maxMs": 0.6
+        "p95Ms": 0.8,
+        "maxMs": 0.8
       },
       "parseLatencyMs": {
         "count": 2,
         "p50Ms": 0.2,
-        "p95Ms": 0.4,
-        "maxMs": 0.4
+        "p95Ms": 0.5,
+        "maxMs": 0.5
       },
-      "indexReadyMs": 541.8,
+      "indexReadyMs": 559.9,
       "indexState": "ready",
       "candidatePackages": 2,
       "indexedPackages": 1,
@@ -131,16 +131,16 @@
       "completionLatencyMs": {
         "count": 64,
         "p50Ms": 0.2,
-        "p95Ms": 0.3,
-        "maxMs": 0.4
+        "p95Ms": 0.8,
+        "maxMs": 1
       },
       "parseLatencyMs": {
         "count": 17,
-        "p50Ms": 0.1,
-        "p95Ms": 0.4,
-        "maxMs": 0.4
+        "p50Ms": 0.2,
+        "p95Ms": 0.6,
+        "maxMs": 0.6
       },
-      "indexReadyMs": 593.3,
+      "indexReadyMs": 2228.5,
       "indexState": "ready",
       "candidatePackages": 3,
       "indexedPackages": 3,
@@ -182,11 +182,11 @@
       },
       "parseLatencyMs": {
         "count": 2,
-        "p50Ms": 0.1,
-        "p95Ms": 0.8,
-        "maxMs": 0.8
+        "p50Ms": 0.2,
+        "p95Ms": 0.6,
+        "maxMs": 0.6
       },
-      "indexReadyMs": 566.8,
+      "indexReadyMs": 5034.8,
       "indexState": "ready",
       "candidatePackages": 2,
       "indexedPackages": 2,

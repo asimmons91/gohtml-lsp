@@ -43,6 +43,17 @@ export function readJson<T = any>(file: string): T;
 export function writeJson(file: string, value: unknown): void;
 export function getReleaseVersion(): string;
 export function expectedReleaseAssets(version: string): ReleaseAssets;
+export interface BinaryReleaseAssets {
+  executables: string[];
+  sbom: string;
+  notices: string;
+  checksums: string;
+  releaseNotes: string;
+  uploadable: string[];
+  checksummed: string[];
+}
+export function binaryExecutableName(version: string, targetOrLabel: string | ReleaseTarget): string;
+export function expectedBinaryReleaseAssets(version: string): BinaryReleaseAssets;
 export function platformPackageDir(label: string): string;
 export function manifestPaths(): {
   root: string;

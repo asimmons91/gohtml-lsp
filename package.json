@@ -1,6 +1,6 @@
 {
   "name": "gohtml-lsp-workspace",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -20,14 +20,14 @@
     "typecheck": "npm run build:protocol && npm run typecheck -w @gohtml/protocol && npm run typecheck -w @gohtml/language-server",
     "pretest": "npm run build && npm run check:protocol",
     "test:go": "go -C gohelper test ./...",
-    "test": "tsx --test packages/language-server/test/acceptance.test.ts packages/language-server/test/config.test.ts packages/language-server/test/helper.test.ts packages/language-server/test/lsp.test.ts packages/language-server/test/phase2.test.ts packages/language-server/test/prettier.test.ts packages/language-server/test/template.test.ts packages/language-server/test/tsconfig.test.ts packages/language-server/test/release.test.ts",
+    "test": "tsx --test packages/language-server/test/acceptance.test.ts packages/language-server/test/config.test.ts packages/language-server/test/helper.test.ts packages/language-server/test/lsp.test.ts packages/language-server/test/phase2.test.ts packages/language-server/test/prettier.test.ts packages/language-server/test/template.test.ts packages/language-server/test/tsconfig.test.ts packages/language-server/test/release.test.ts packages/language-server/test/phase4.test.ts",
     "test:neovim": "npm run build && tsx packages/language-server/scripts/test-neovim.ts",
     "test:all": "npm run typecheck && npm run test:go && npm test && npm run test:neovim",
     "pack:preview": "npm run build && node scripts/pack-preview.mjs",
     "test:pack": "npm run pack:preview && tsx scripts/verify-pack.ts",
-    "pack:release": "npm run build && node scripts/build-platform-packages.mjs --all && node scripts/pack-release.mjs",
-    "test:release": "npm run pack:release && tsx scripts/verify-release.ts",
-    "verify:release": "tsx scripts/verify-release.ts",
+    "pack:release": "npm run pack:binary",
+    "test:release": "npm run pack:binary:dev && npm run test:binary",
+    "verify:release": "npm run verify:binary",
     "version:set": "node scripts/set-version.mjs",
     "generate:sbom": "node scripts/generate-sbom.mjs",
     "generate:notices": "node scripts/generate-notices.mjs",
@@ -37,7 +37,12 @@
     "corpus:fetch": "tsx scripts/fetch-corpus.ts",
     "corpus:scan": "npm run build:helper && tsx scripts/scan-corpus.ts",
     "test:platforms": "node scripts/build-platform-packages.mjs --all",
-    "perf:measure": "npm run build && tsx scripts/measure-performance.ts"
+    "perf:measure": "npm run build && tsx scripts/measure-performance.ts",
+    "pack:binary": "npm run build && node --no-warnings scripts/pack-binary.mjs --all",
+    "pack:binary:dev": "npm run build && node --no-warnings scripts/pack-binary.mjs --all --allow-unsigned-darwin && node --no-warnings scripts/pack-binary.mjs --finalize-only",
+    "pack:binary:finalize": "node --no-warnings scripts/pack-binary.mjs --finalize-only",
+    "verify:binary": "tsx scripts/verify-binary.ts",
+    "test:binary": "tsx scripts/verify-binary.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
