@@ -157,7 +157,7 @@ Phase 0 ──► Gate 0 ──► Phase 1 (v0.1) ──► Phase 2 (feature com
 
 **Detailed requirements:** [Phase 2 Requirements](phase-2-requirements.md).
 
-**Status:** Requirements drafted; Phase 2 implementation has not started.
+**Status:** Requirements drafted; Phase 2 implementation in progress (semantic flow foundation).
 
 **Phase 2 decisions:** dynamic/framework discovery (Hugo/Gin/Echo/Fiber plus helper/embedded-string patterns); conservative branch/call-edge semantics and union model; template/variable/FuncMap rename with read-only Go fields; Go 1.25–1.27 escaping fork with differential tests; custom delimiters; capability-gated pull diagnostics with push fallback; npm optional platform packages plus `go install`; concrete latency/memory budgets.
 

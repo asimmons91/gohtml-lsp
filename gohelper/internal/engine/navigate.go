@@ -105,6 +105,12 @@ func (m *Manager) Hover(uri, text string, protoPos protocol.Position) protocol.H
 		return protocol.HoverResult{Status: "none"}
 	}
 	tf := parseTemplateFile(filePath, text)
+	actionIndex := actionIndexByStart(parsed.Actions, action.StartByte)
+	flowEnvAt := func() (flowEnv, bool) {
+		set := primarySetForFile(index, filePath)
+		graph := graphWithOverride(set, index.Root, filePath, text)
+		return analyzeGraphFlow(index, graph).envFor(filePath, actionIndex)
+	}
 	rangeAt := func(start, end int) *protocol.Range {
 		r := protoRange(tf.LineIndex().RangeAt(start, end))
 		return &r
@@ -141,7 +147,6 @@ func (m *Manager) Hover(uri, text string, protoPos protocol.Position) protocol.H
 
 	// Variables ($x).
 	if selected.kind == "variable" {
-		actionIndex := actionIndexByStart(parsed.Actions, action.StartByte)
 		if selected.text == "$" {
 			sites := index.SitesByFile[filePath]
 			site := chooseSite(sites, filePath)
@@ -160,48 +165,69 @@ func (m *Manager) Hover(uri, text string, protoPos protocol.Position) protocol.H
 		if decl.InitExpr != "" {
 			fmt.Fprintf(&b, "\n\n```go\n%s := %s\n```", decl.Name, decl.InitExpr)
 		}
+		if env, ok := flowEnvAt(); ok {
+			if varType := env.vars[selected.text]; !varType.empty() {
+				fmt.Fprintf(&b, "\n\nType: `%s`", typeSetString(varType))
+			}
+		}
 		return protocol.HoverResult{Status: "ok", Contents: b.String(), Range: rangeAt(selected.start, selected.end)}
 	}
 
 	selIdx := tokenIndex(tokens, selected)
 
-	// Root-dot chains (.User.Name).
+	// Root-dot chains (.User.Name), including branch/call-edge flow types.
 	if selected.kind == "ident" {
 		if chain, ok := dotChainAt(text, tokens, selIdx); ok {
 			sites := index.SitesByFile[filePath]
 			site := chooseSite(sites, filePath)
-			if site == nil || site.RootType == nil {
+			if site == nil {
 				return protocol.HoverResult{Status: "unknown", Reason: "no dot type available for this template file"}
 			}
-			current := site.RootType
-			var member types.Object
-			var memberType types.Type
-			for _, segment := range chain {
-				obj, ok := lookupMember(current, segment)
-				if !ok {
-					return protocol.HoverResult{Status: "unknown", Reason: fmt.Sprintf("cannot resolve %q on %s", segment, typeString(current))}
-				}
-				member = obj
-				current = typeAfterMember(obj)
-				if current == nil && segment != chain[len(chain)-1] {
-					return protocol.HoverResult{Status: "unknown", Reason: fmt.Sprintf("%q has no single completion type", segment)}
-				}
-				memberType = current
+			base := typeSet{}
+			if env, ok := flowEnvAt(); ok {
+				base = env.dot
+			} else if site.RootType != nil {
+				base = typeSetOf(site.RootType)
 			}
-			if member == nil {
+			if base.empty() {
+				return protocol.HoverResult{Status: "unknown", Reason: "no dot type available for this template file"}
+			}
+			current := base
+			for idx, segment := range chain {
+				next := typeAfterMemberInTypeSet(current, segment)
+				if next.empty() {
+					if _, ok := lookupMemberInTypeSet(current, segment); !ok {
+						return protocol.HoverResult{Status: "unknown", Reason: fmt.Sprintf("cannot resolve %q on %s", segment, typeSetString(current))}
+					}
+					if idx != len(chain)-1 {
+						return protocol.HoverResult{Status: "unknown", Reason: fmt.Sprintf("%q has no single completion type", segment)}
+					}
+				}
+				current = next
+			}
+			objects, finalType, ok := memberObjectsInTypeSet(base, chain)
+			if !ok || len(objects) == 0 {
 				return protocol.HoverResult{Status: "none"}
 			}
+			member := objects[0]
 			var content string
 			switch o := member.(type) {
 			case *types.Func:
 				content = fmt.Sprintf("method `%s`\n\n```go\n%s\n```", o.Name(), typeString(o.Type()))
 			case *types.Var:
-				content = fmt.Sprintf("field `%s`\n\nType: `%s`", o.Name(), typeString(o.Type()))
-				if memberType != nil {
-					content += fmt.Sprintf("\n\nResult type: `%s`", typeString(memberType))
+				if len(base.types) > 1 && !finalType.empty() {
+					content = fmt.Sprintf("field `%s`\n\nType: `%s`", o.Name(), typeSetString(finalType))
+				} else {
+					content = fmt.Sprintf("field `%s`\n\nType: `%s`", o.Name(), typeString(o.Type()))
+					if !finalType.empty() {
+						content += fmt.Sprintf("\n\nResult type: `%s`", typeSetString(finalType))
+					}
 				}
 			default:
 				content = fmt.Sprintf("`%s`", o.Name())
+			}
+			if len(base.types) > 1 {
+				content += fmt.Sprintf("\n\nPossible receiver types: `%s`", typeSetString(base))
 			}
 			return protocol.HoverResult{Status: "ok", Contents: content, Range: rangeAt(selected.start, selected.end)}
 		}
@@ -291,32 +317,48 @@ func (m *Manager) Definition(uri, text string, protoPos protocol.Position) proto
 
 	selIdx := tokenIndex(tokens, selected)
 
-	// Dot chains.
+	// Dot chains, including branch/call-edge flow types.
 	if selected.kind == "ident" {
 		if chain, ok := dotChainAt(text, tokens, selIdx); ok {
 			sites := index.SitesByFile[filePath]
 			site := chooseSite(sites, filePath)
-			if site == nil || site.RootType == nil {
+			if site == nil {
 				return protocol.DefinitionResult{Status: "unknown", Reason: "no dot type available for this template file", Locations: empty}
 			}
-			current := site.RootType
-			var member types.Object
-			for _, segment := range chain {
-				obj, ok := lookupMember(current, segment)
-				if !ok {
-					return protocol.DefinitionResult{Status: "none", Locations: empty}
+			actionIndex := actionIndexByStart(parsed.Actions, action.StartByte)
+			set := primarySetForFile(index, filePath)
+			graph := graphWithOverride(set, index.Root, filePath, text)
+			base := typeSet{}
+			if env, ok := analyzeGraphFlow(index, graph).envFor(filePath, actionIndex); ok {
+				base = env.dot
+			} else if site.RootType != nil {
+				base = typeSetOf(site.RootType)
+			}
+			if base.empty() {
+				return protocol.DefinitionResult{Status: "unknown", Reason: "no dot type available for this template file", Locations: empty}
+			}
+			objects, _, ok := memberObjectsInTypeSet(base, chain)
+			if !ok || len(objects) == 0 {
+				return protocol.DefinitionResult{Status: "none", Locations: empty}
+			}
+			var locations []protocol.Location
+			seen := map[string]bool{}
+			for _, obj := range objects {
+				loc := objectLocation(obj, site.Pkg, site.Fset)
+				if loc == nil {
+					continue
 				}
-				member = obj
-				current = typeAfterMember(obj)
+				key := fmt.Sprintf("%s:%d:%d", loc.Uri, loc.Range.Start.Line, loc.Range.Start.Character)
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				locations = append(locations, *loc)
 			}
-			if member == nil {
+			if len(locations) == 0 {
 				return protocol.DefinitionResult{Status: "none", Locations: empty}
 			}
-			loc := objectLocation(member, site.Pkg, site.Fset)
-			if loc == nil {
-				return protocol.DefinitionResult{Status: "none", Locations: empty}
-			}
-			return protocol.DefinitionResult{Status: "ok", Locations: []protocol.Location{*loc}}
+			return protocol.DefinitionResult{Status: "ok", Locations: locations}
 		}
 	}
 

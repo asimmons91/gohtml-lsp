@@ -13,11 +13,20 @@ func enumerateMembers(t types.Type, site *Site, prefix string) []protocol.Comple
 	var items []protocol.CompletionItem
 
 	base := t
-	if ptr, ok := base.(*types.Pointer); ok {
-		base = ptr.Elem()
-	}
-	if named, ok := base.(*types.Named); ok {
-		base = named.Underlying()
+	for {
+		if ptr, ok := base.(*types.Pointer); ok {
+			base = ptr.Elem()
+			continue
+		}
+		if named, ok := base.(*types.Named); ok {
+			base = named.Underlying()
+			continue
+		}
+		if alias, ok := base.(*types.Alias); ok {
+			base = types.Unalias(alias)
+			continue
+		}
+		break
 	}
 	if st, ok := base.(*types.Struct); ok {
 		for i := 0; i < st.NumFields(); i++ {
@@ -52,4 +61,70 @@ func enumerateMembers(t types.Type, site *Site, prefix string) []protocol.Comple
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].Label < items[j].Label })
 	return items
+}
+
+func enumerateMembersInTypeSet(ts typeSet, site *Site, prefix string) []protocol.CompletionItem {
+	if ts.empty() || site == nil {
+		return nil
+	}
+	if len(ts.types) == 1 {
+		return enumerateMembers(ts.types[0], site, prefix)
+	}
+	perType := make([]map[string]protocol.CompletionItem, 0, len(ts.types))
+	var order []string
+	for _, t := range ts.types {
+		members := enumerateMembers(t, site, "")
+		m := make(map[string]protocol.CompletionItem, len(members))
+		for _, item := range members {
+			m[item.Label] = item
+			if len(perType) == 0 {
+				order = append(order, item.Label)
+			}
+		}
+		perType = append(perType, m)
+	}
+	var items []protocol.CompletionItem
+	for _, label := range order {
+		if prefix != "" && !strings.HasPrefix(label, prefix) {
+			continue
+		}
+		common := true
+		for _, m := range perType {
+			if _, ok := m[label]; !ok {
+				common = false
+				break
+			}
+		}
+		if common && len(perType) > 0 {
+			item := perType[0][label]
+			details := []string{}
+			seenDetail := map[string]bool{}
+			for _, m := range perType {
+				detail := m[label].Detail
+				if detail != "" && !seenDetail[detail] {
+					seenDetail[detail] = true
+					details = append(details, detail)
+				}
+			}
+			if len(details) > 1 {
+				sort.Strings(details)
+				item.Detail = strings.Join(details, " | ")
+			}
+			items = append(items, item)
+		}
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].Label < items[j].Label })
+	return items
+}
+
+func isDynamicTypeSet(ts typeSet) bool {
+	if ts.empty() {
+		return true
+	}
+	for _, t := range ts.types {
+		if !isDynamicType(t) {
+			return false
+		}
+	}
+	return true
 }

@@ -688,6 +688,65 @@ test('single-file template outside a Go module uses file-directory fallback', as
   }
 });
 
+test('Phase 2 semantics: branch flow and call-edge unions through LSP', async () => {
+  const root = tempProject({
+    'main.go': `package main
+
+import (
+	"html/template"
+	"os"
+)
+
+type User struct{ Name, Email string }
+func (u User) Greet() string { return u.Name }
+type Admin struct{ Name, Role string }
+type PageData struct {
+	User User
+	Admin Admin
+	Items []User
+}
+
+func main() {
+	tmpl := template.Must(template.ParseFiles("page.gotmpl", "partials.gotmpl"))
+	_ = tmpl.Execute(os.Stdout, PageData{})
+}
+`,
+    'page.gotmpl': '{{with .User}}<span>{{.}}</span>{{end}}\n{{template "card" .User}}{{template "card" .Admin}}\n',
+    'partials.gotmpl': '{{define "card"}}<article>{{.}}</article>{{end}}\n',
+  });
+  const client = new LspTestClient({ serverEntry: SERVER_ENTRY, cwd: REPO_ROOT, env: { GOHTML_HELPER_BIN: HELPER_BIN } });
+  try {
+    await client.start(root);
+    const pageFile = path.join(root, 'page.gotmpl');
+    const pageUri = pathToFileURL(pageFile).href;
+    const pageText = fs.readFileSync(pageFile, 'utf8');
+    client.didOpen(pageUri, 'gotmpl', pageText);
+    const withItems = await waitFor(
+      () => client.completion(pageUri, posAtEndOfNeedle(pageText, '<span>{{.}}', '<span>{{.'.length), 5000),
+      (value) => labels(value).includes('Name'),
+      15_000,
+    );
+    assert.deepEqual(labels(withItems), ['Email', 'Greet', 'Name']);
+
+    const partialFile = path.join(root, 'partials.gotmpl');
+    const partialUri = pathToFileURL(partialFile).href;
+    const partialText = fs.readFileSync(partialFile, 'utf8');
+    client.didOpen(partialUri, 'gotmpl', partialText);
+    const cardItems = await waitFor(
+      () => client.completion(partialUri, posAtEndOfNeedle(partialText, '<article>{{.}}', '<article>{{.'.length), 5000),
+      (value) => labels(value).includes('Name'),
+      15_000,
+    );
+    assert.deepEqual(labels(cardItems), ['Name']);
+  } catch (error) {
+    console.error('server stderr:\n' + client.stderr.slice(-5000));
+    throw error;
+  } finally {
+    await client.dispose();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('project-aware TypeScript synthesizes default compiler options when no tsconfig exists', async () => {
   const root = tempProject({
     'main.go': `package main
