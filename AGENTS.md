@@ -1,6 +1,6 @@
 # AGENTS.md
 
-gohtml-lsp is an editor-agnostic LSP for Go `html/template`, covering template actions plus embedded HTML/CSS/JS. The repository is **pre-V1**: Phase 0 and Phase 1 are implemented; Phase 2 (V1 feature complete) has not started.
+gohtml-lsp is an editor-agnostic LSP for Go `html/template`, covering template actions plus embedded HTML/CSS/JS. The repository is **pre-V1**: Phase 0 and Phase 1 are implemented; Phase 2 (V1 feature complete) is in progress.
 
 ## Read first
 

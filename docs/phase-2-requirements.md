@@ -1,6 +1,6 @@
 # Phase 2 Requirements — V1 Feature Complete
 
-- **Status:** Draft for review
+- **Status:** Active — Phase 2 implementation in progress
 - **Date:** 2026-12-15
 - **Parent roadmap:** [High-Level Roadmap to V1](roadmap.md)
 - **Phase 1 baseline:** [Phase 1 Requirements](phase-1-requirements.md) and [Phase 1 Report](phase-1-report.md)

@@ -1,0 +1,187 @@
+package engine
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"gohtml-lsp/gohelper/internal/position"
+	"gohtml-lsp/gohelper/internal/protocol"
+)
+
+func readyFlowManager(t *testing.T, files map[string]string) (string, *Manager) {
+	t.Helper()
+	root := writeTempProject(t, files)
+	cfg := configFromSettings(baseSettings())
+	idx, err := buildIndex(root, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(nil)
+	m.workspaces[root] = &workspace{Root: root, Config: cfg, State: "ready", Index: idx, started: true}
+	return root, m
+}
+
+func flowPos(text string, offset int) protocol.Position {
+	p := position.NewIndex(text).PositionAt(offset)
+	return protocol.Position{Line: p.Line, Character: p.Character}
+}
+
+func completionLabelsAt(t *testing.T, m *Manager, file, text string, offset int) []string {
+	t.Helper()
+	res := m.Complete(fileURI(file), text, flowPos(text, offset))
+	if res.Status != "ok" {
+		t.Fatalf("completion @ %d status=%q reason=%q", offset, res.Status, res.Reason)
+	}
+	labels := make([]string, 0, len(res.Items))
+	for _, item := range res.Items {
+		labels = append(labels, item.Label)
+	}
+	return labels
+}
+
+func hasAllLabels(labels []string, wanted ...string) bool {
+	set := map[string]bool{}
+	for _, label := range labels {
+		set[label] = true
+	}
+	for _, want := range wanted {
+		if !set[want] {
+			return false
+		}
+	}
+	return true
+}
+
+func TestBranchAwareDotTypesAndVariableUnion(t *testing.T) {
+	pageText := strings.Join([]string{
+		`{{with .User}}<span>with-user {{.}}</span>{{end}}`,
+		`{{range .Items}}<span>range-items {{.}}</span>{{end}}`,
+		`{{with .Greeter}}<span>with-greeter {{.}}</span>{{end}}`,
+		`{{$mixed := .User}}{{if .Flag}}{{$mixed = .Admin}}{{end}}<span>mixed {{$mixed}}</span>`,
+	}, "\n")
+	root, m := readyFlowManager(t, map[string]string{
+		"main.go": `package main
+
+import (
+	"html/template"
+	"os"
+)
+
+type User struct{ Name, Email string }
+func (u User) Greet() string { return u.Name }
+type Admin struct{ Name, Role string }
+type Greeter interface{ Greet() string }
+type PageData struct {
+	Title string
+	User User
+	Admin Admin
+	Items []User
+	Greeter Greeter
+	Flag bool
+}
+
+func main() {
+	tmpl := template.Must(template.ParseFiles("page.gotmpl"))
+	_ = tmpl.Execute(os.Stdout, PageData{})
+}
+`,
+		"page.gotmpl": pageText,
+	})
+	pageFile := filepath.Join(root, "page.gotmpl")
+
+	withUserOffset := strings.Index(pageText, "with-user {{.}}") + len("with-user {{.")
+	labels := completionLabelsAt(t, m, pageFile, pageText, withUserOffset)
+	if !hasAllLabels(labels, "Email", "Greet", "Name") {
+		t.Fatalf("with .User labels = %v, want Email/Greet/Name", labels)
+	}
+
+	rangeOffset := strings.Index(pageText, "range-items {{.}}") + len("range-items {{.")
+	labels = completionLabelsAt(t, m, pageFile, pageText, rangeOffset)
+	if !hasAllLabels(labels, "Email", "Greet", "Name") {
+		t.Fatalf("range .Items labels = %v, want Email/Greet/Name", labels)
+	}
+
+	greeterOffset := strings.Index(pageText, "with-greeter {{.}}") + len("with-greeter {{.")
+	labels = completionLabelsAt(t, m, pageFile, pageText, greeterOffset)
+	if len(labels) != 1 || labels[0] != "Greet" {
+		t.Fatalf("with .Greeter labels = %v, want methods-only [Greet]", labels)
+	}
+
+	mixedOffset := strings.LastIndex(pageText, "mixed {{$mixed}}") + len("mixed {{$mixed")
+	hover := m.Hover(fileURI(pageFile), pageText, flowPos(pageText, mixedOffset))
+	if hover.Status != "ok" {
+		t.Fatalf("hover $mixed status=%q reason=%q", hover.Status, hover.Reason)
+	}
+	if !strings.Contains(hover.Contents, "main.Admin") || !strings.Contains(hover.Contents, "main.User") {
+		t.Fatalf("hover $mixed should show conservative union type, got: %s", hover.Contents)
+	}
+}
+
+func TestCallEdgePropagationAndConservativeUnion(t *testing.T) {
+	pageText := strings.Join([]string{
+		`{{template "card" .User}}{{template "card" .Admin}}`,
+		`{{template "userCard" .User}}`,
+		`{{template "rec" .User}}`,
+	}, "\n")
+	partialsText := strings.Join([]string{
+		`{{define "card"}}<article>{{.}}</article>{{end}}`,
+		`{{define "userCard"}}<article>{{.}}</article>{{end}}`,
+		`{{define "rec"}}{{if .Next}}{{template "rec" .Next}}{{end}}<span>{{.}}</span>{{end}}`,
+	}, "\n")
+	root, m := readyFlowManager(t, map[string]string{
+		"main.go": `package main
+
+import (
+	"html/template"
+	"os"
+)
+
+type User struct {
+	Name  string
+	Email string
+	Next  *User
+}
+func (u User) Greet() string { return u.Name }
+type Admin struct{ Name, Role string }
+type PageData struct {
+	User User
+	Admin Admin
+}
+
+func main() {
+	tmpl := template.Must(template.ParseFiles("page.gotmpl", "partials.gotmpl"))
+	_ = tmpl.Execute(os.Stdout, PageData{})
+}
+`,
+		"page.gotmpl":     pageText,
+		"partials.gotmpl": partialsText,
+	})
+	partialsFile := filepath.Join(root, "partials.gotmpl")
+
+	occurrences := []int{}
+	for idx := 0; ; {
+		rel := strings.Index(partialsText[idx:], "{{.}}")
+		if rel < 0 {
+			break
+		}
+		occurrences = append(occurrences, idx+rel+len("{{."))
+		idx += rel + len("{{.}}")
+	}
+	if len(occurrences) != 3 {
+		t.Fatalf("expected 3 {{.}} occurrences in partials, got %d", len(occurrences))
+	}
+	cardLabels := completionLabelsAt(t, m, partialsFile, partialsText, occurrences[0])
+	if len(cardLabels) != 1 || cardLabels[0] != "Name" {
+		t.Fatalf("card union labels = %v, want safe common member [Name]", cardLabels)
+	}
+	userLabels := completionLabelsAt(t, m, partialsFile, partialsText, occurrences[1])
+	if !hasAllLabels(userLabels, "Email", "Greet", "Name", "Next") {
+		t.Fatalf("userCard labels = %v, want Email/Greet/Name/Next", userLabels)
+	}
+
+	recLabels := completionLabelsAt(t, m, partialsFile, partialsText, occurrences[2])
+	if !hasAllLabels(recLabels, "Email", "Greet", "Name") {
+		t.Fatalf("recursive call-edge labels = %v, want User members", recLabels)
+	}
+}

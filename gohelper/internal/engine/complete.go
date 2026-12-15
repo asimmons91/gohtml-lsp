@@ -76,31 +76,45 @@ func (m *Manager) Complete(uri, text string, protoPos protocol.Position) protoco
 		return result
 	}
 	site := chooseSite(sites, filePath)
-	if site == nil || site.RootType == nil {
+	if site == nil {
 		result.Status = "unknown"
 		result.Reason = "execution site data type is unknown"
 		return result
 	}
-	current := site.RootType
+	current := typeSet{}
+	if set := primarySetForFile(projectIndex, filePath); set != nil {
+		graph := graphWithOverride(set, projectIndex.Root, filePath, text)
+		flow := analyzeGraphFlow(projectIndex, graph)
+		env := flow.envFor(filePath, actionIndexByStart(parsed.Actions, action.StartByte))
+		current = env.dot
+	}
+	if current.empty() && site.RootType != nil {
+		current = typeSetOf(site.RootType)
+	}
+	if current.empty() {
+		result.Status = "unknown"
+		result.Reason = "execution site data type is unknown"
+		return result
+	}
 	for _, segment := range chain {
-		obj, ok := lookupMember(current, segment)
-		if !ok {
-			result.Status = "unknown"
-			result.Reason = fmt.Sprintf("cannot resolve %q on %s", segment, typeString(current))
-			return result
-		}
-		current = typeAfterMember(obj)
-		if current == nil {
+		next := typeAfterMemberInTypeSet(current, segment)
+		if next.empty() {
+			if _, ok := lookupMemberInTypeSet(current, segment); !ok {
+				result.Status = "unknown"
+				result.Reason = fmt.Sprintf("cannot resolve %q on %s", segment, typeSetString(current))
+				return result
+			}
 			result.Status = "unknown"
 			result.Reason = fmt.Sprintf("%q has no single completion type", segment)
 			return result
 		}
+		current = next
 	}
-	result.DotType = typeString(current)
-	items := enumerateMembers(current, site, prefix)
+	result.DotType = typeSetString(current)
+	items := enumerateMembersInTypeSet(current, site, prefix)
 	if len(items) == 0 {
 		result.Status = "ok"
-		if isDynamicType(current) {
+		if isDynamicTypeSet(current) {
 			result.Reason = "dynamic type: no concrete fields available; only interface methods can be offered"
 		} else if prefix != "" {
 			result.Reason = fmt.Sprintf("no fields or methods match prefix %q", prefix)
