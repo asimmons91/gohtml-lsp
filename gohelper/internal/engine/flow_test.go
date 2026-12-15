@@ -149,6 +149,42 @@ func main() {
 	}
 }
 
+func TestUnionFieldHoverAndCompletionReportUnionType(t *testing.T) {
+	pageText := `{{template "card" .A}}{{template "card" .B}}`
+	partialsText := `{{define "card"}}<span>{{.ID}}</span>{{end}}`
+	root, m := readyFlowManager(t, map[string]string{
+		"main.go": `package main
+
+import (
+	"html/template"
+	"os"
+)
+
+type A struct{ ID string }
+type B struct{ ID int }
+type PageData struct{ A A; B B }
+
+func main() {
+	tmpl := template.Must(template.ParseFiles("page.gotmpl", "partials.gotmpl"))
+	_ = tmpl.Execute(os.Stdout, PageData{})
+}
+`,
+		"page.gotmpl":     pageText,
+		"partials.gotmpl": partialsText,
+	})
+	partialsFile := filepath.Join(root, "partials.gotmpl")
+	pos := strings.Index(partialsText, "{{.ID}}") + len("{{.ID")
+	hover := m.Hover(fileURI(partialsFile), partialsText, flowPos(partialsText, pos))
+	if hover.Status != "ok" || !strings.Contains(hover.Contents, "Type: `int | string`") {
+		t.Fatalf("union field hover should report union type, got status=%q contents=%q", hover.Status, hover.Contents)
+	}
+	completePos := strings.Index(partialsText, "{{.ID}}") + len("{{.")
+	res := m.Complete(fileURI(partialsFile), partialsText, flowPos(partialsText, completePos))
+	if len(res.Items) != 1 || res.Items[0].Detail != "int | string" {
+		t.Fatalf("union field completion should report union detail, got %+v", res.Items)
+	}
+}
+
 func TestCallEdgePropagationAndConservativeUnion(t *testing.T) {
 	pageText := strings.Join([]string{
 		`{{template "card" .User}}{{template "card" .Admin}}`,

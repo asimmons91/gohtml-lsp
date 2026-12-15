@@ -96,7 +96,21 @@ func enumerateMembersInTypeSet(ts typeSet, site *Site, prefix string) []protocol
 			}
 		}
 		if common && len(perType) > 0 {
-			items = append(items, perType[0][label])
+			item := perType[0][label]
+			details := []string{}
+			seenDetail := map[string]bool{}
+			for _, m := range perType {
+				detail := m[label].Detail
+				if detail != "" && !seenDetail[detail] {
+					seenDetail[detail] = true
+					details = append(details, detail)
+				}
+			}
+			if len(details) > 1 {
+				sort.Strings(details)
+				item.Detail = strings.Join(details, " | ")
+			}
+			items = append(items, item)
 		}
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].Label < items[j].Label })

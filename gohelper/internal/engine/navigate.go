@@ -215,9 +215,13 @@ func (m *Manager) Hover(uri, text string, protoPos protocol.Position) protocol.H
 			case *types.Func:
 				content = fmt.Sprintf("method `%s`\n\n```go\n%s\n```", o.Name(), typeString(o.Type()))
 			case *types.Var:
-				content = fmt.Sprintf("field `%s`\n\nType: `%s`", o.Name(), typeString(o.Type()))
-				if !finalType.empty() {
-					content += fmt.Sprintf("\n\nResult type: `%s`", typeSetString(finalType))
+				if len(base.types) > 1 && !finalType.empty() {
+					content = fmt.Sprintf("field `%s`\n\nType: `%s`", o.Name(), typeSetString(finalType))
+				} else {
+					content = fmt.Sprintf("field `%s`\n\nType: `%s`", o.Name(), typeString(o.Type()))
+					if !finalType.empty() {
+						content += fmt.Sprintf("\n\nResult type: `%s`", typeSetString(finalType))
+					}
 				}
 			default:
 				content = fmt.Sprintf("`%s`", o.Name())
