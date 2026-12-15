@@ -59,8 +59,18 @@ end
 local function ensure_commands()
   if vim.fn.exists(':GohtmlFormat') == 0 then
     vim.api.nvim_create_user_command('GohtmlFormat', function()
-      vim.lsp.buf.format({ name = 'gohtml_lsp' })
+      vim.lsp.buf.format({ name = 'gohtml_lsp', filter = function(client) return client.name == 'gohtml_lsp' end })
     end, { desc = 'Format the current template with gohtml_lsp' })
+  end
+  if vim.fn.exists(':GohtmlRename') == 0 then
+    vim.api.nvim_create_user_command('GohtmlRename', function(args)
+      vim.lsp.buf.rename(args.args)
+    end, { nargs = '?', desc = 'Rename template name/variable/function with gohtml_lsp' })
+  end
+  if vim.fn.exists(':GohtmlCodeAction') == 0 then
+    vim.api.nvim_create_user_command('GohtmlCodeAction', function()
+      vim.lsp.buf.code_action({ context = { only = { 'quickfix' }, diagnostics = {} } })
+    end, { desc = 'Show gohtml_lsp code actions' })
   end
 end
 

@@ -12,10 +12,24 @@ import (
 	"gohtml-lsp/gohelper/internal/scan"
 )
 
+func delimitersForParts(index *Index, cfg WorkspaceConfig, file string) scan.Delimiters {
+	if index != nil {
+		if set := primarySetForFile(index, file); set != nil {
+			return set.Delimiters.Normalize()
+		}
+	}
+	return cfg.Delimiters.Normalize()
+}
+
 func primarySetForFile(index *Index, file string) *TemplateSet {
 	sets := index.SetsByFile[filepath.Clean(file)]
 	if len(sets) == 0 {
 		return nil
+	}
+	for _, set := range sets {
+		if set.FromConfig && set.Complete {
+			return set
+		}
 	}
 	for _, set := range sets {
 		if filepath.Clean(set.PrimaryFile) == filepath.Clean(file) && set.Complete {
@@ -32,7 +46,7 @@ func primarySetForFile(index *Index, file string) *TemplateSet {
 
 func graphWithOverride(set *TemplateSet, root, file, text string) *TemplateGraph {
 	if set == nil {
-		tf := parseTemplateFile(file, text)
+		tf := parseTemplateFileWithDelims(file, text, scan.DefaultDelimiters())
 		g := &TemplateGraph{Files: map[string]*TemplateFile{file: tf}, Definitions: map[string][]*TemplateDefinition{}}
 		for _, def := range tf.Definitions {
 			g.Definitions[def.Name] = append(g.Definitions[def.Name], def)
@@ -83,6 +97,8 @@ func (m *Manager) Hover(uri, text string, protoPos protocol.Position) protocol.H
 	if view == nil {
 		return protocol.HoverResult{Status: "unknown", Reason: filePath}
 	}
+	filePath = filepath.Clean(filePath)
+	delims := delimitersForParts(nil, view.Config, filePath)
 	if view.State != "ready" || view.Index == nil {
 		if view.State == "error" {
 			return protocol.HoverResult{Status: "unknown", Reason: view.Error}
@@ -90,10 +106,10 @@ func (m *Manager) Hover(uri, text string, protoPos protocol.Position) protocol.H
 		return protocol.HoverResult{Status: "indexing", Reason: "project index is being built", Indexing: true}
 	}
 	index := view.Index
-	filePath = filepath.Clean(filePath)
+	delims = delimitersForParts(index, view.Config, filePath)
 	idx := position.NewIndex(text)
 	off := idx.OffsetAt(pos)
-	parsed := scan.Parse(text)
+	parsed := scan.ParseWithDelims(text, delims.Left, delims.Right)
 	action := scan.FindActionAt(parsed.Actions, off)
 	if action == nil {
 		return protocol.HoverResult{Status: "not-in-action"}
@@ -104,7 +120,7 @@ func (m *Manager) Hover(uri, text string, protoPos protocol.Position) protocol.H
 	if selected == nil {
 		return protocol.HoverResult{Status: "none"}
 	}
-	tf := parseTemplateFile(filePath, text)
+	tf := parseTemplateFileWithDelims(filePath, text, delims)
 	actionIndex := actionIndexByStart(parsed.Actions, action.StartByte)
 	flowEnvAt := func() (flowEnv, bool) {
 		set := primarySetForFile(index, filePath)
@@ -233,6 +249,42 @@ func (m *Manager) Hover(uri, text string, protoPos protocol.Position) protocol.H
 		}
 	}
 
+	// Variable-rooted member chains ($v.User.Name).
+	if selected.kind == "ident" {
+		if varName, chain, ok := variableMemberChainAt(tokens, selIdx); ok {
+			env, envOK := flowEnvAt()
+			if !envOK {
+				return protocol.HoverResult{Status: "unknown", Reason: "no flow context for this template"}
+			}
+			base := env.vars[varName]
+			if varName == "$" {
+				base = env.rootDot
+			}
+			if base.empty() {
+				return protocol.HoverResult{Status: "unknown", Reason: fmt.Sprintf("no dot type available for %s", varName)}
+			}
+			objects, finalType, ok := memberObjectsInTypeSet(base, chain)
+			if !ok || len(objects) == 0 {
+				return protocol.HoverResult{Status: "none"}
+			}
+			member := objects[0]
+			content := ""
+			switch o := member.(type) {
+			case *types.Func:
+				content = fmt.Sprintf("method `%s`\n\n```go\n%s\n```", o.Name(), typeString(o.Type()))
+			case *types.Var:
+				if len(base.types) > 1 && !finalType.empty() {
+					content = fmt.Sprintf("field `%s`\n\nType: `%s`", o.Name(), typeSetString(finalType))
+				} else {
+					content = fmt.Sprintf("field `%s`\n\nType: `%s`", o.Name(), typeString(o.Type()))
+				}
+			default:
+				content = fmt.Sprintf("`%s`", o.Name())
+			}
+			return protocol.HoverResult{Status: "ok", Contents: content, Range: rangeAt(selected.start, selected.end)}
+		}
+	}
+
 	// Functions: FuncMap entries or template built-ins.
 	if selected.kind == "ident" && (selIdx == 0 || tokens[selIdx-1].kind != "dot") {
 		if actionKeywords[selected.text] || selected.text == "true" || selected.text == "false" || selected.text == "nil" {
@@ -260,6 +312,7 @@ func (m *Manager) Definition(uri, text string, protoPos protocol.Position) proto
 	if view == nil {
 		return protocol.DefinitionResult{Status: "unknown", Reason: filePath, Locations: empty}
 	}
+	filePath = filepath.Clean(filePath)
 	if view.State != "ready" || view.Index == nil {
 		if view.State == "error" {
 			return protocol.DefinitionResult{Status: "unknown", Reason: view.Error, Locations: empty}
@@ -267,10 +320,10 @@ func (m *Manager) Definition(uri, text string, protoPos protocol.Position) proto
 		return protocol.DefinitionResult{Status: "indexing", Reason: "project index is being built", Locations: empty, Indexing: true}
 	}
 	index := view.Index
-	filePath = filepath.Clean(filePath)
+	delims := delimitersForParts(index, view.Config, filePath)
 	idx := position.NewIndex(text)
 	off := idx.OffsetAt(pos)
-	parsed := scan.Parse(text)
+	parsed := scan.ParseWithDelims(text, delims.Left, delims.Right)
 	action := scan.FindActionAt(parsed.Actions, off)
 	if action == nil {
 		return protocol.DefinitionResult{Status: "not-in-action", Locations: empty}
@@ -281,7 +334,7 @@ func (m *Manager) Definition(uri, text string, protoPos protocol.Position) proto
 	if selected == nil {
 		return protocol.DefinitionResult{Status: "none", Locations: empty}
 	}
-	tf := parseTemplateFile(filePath, text)
+	tf := parseTemplateFileWithDelims(filePath, text, delims)
 
 	// Template name strings.
 	if selected.kind == "string" && (action.Keyword == "define" || action.Keyword == "block" || action.Keyword == "template") {
@@ -362,6 +415,49 @@ func (m *Manager) Definition(uri, text string, protoPos protocol.Position) proto
 		}
 	}
 
+	// Variable-rooted member chains.
+	if selected.kind == "ident" {
+		if varName, chain, ok := variableMemberChainAt(tokens, selIdx); ok {
+			env, envOK := flowEnvAtFor(index, filePath, text, action, parsed)
+			if !envOK {
+				return protocol.DefinitionResult{Status: "unknown", Reason: "no flow context for this template", Locations: empty}
+			}
+			base := env.vars[varName]
+			if varName == "$" {
+				base = env.rootDot
+			}
+			if base.empty() {
+				return protocol.DefinitionResult{Status: "unknown", Reason: "no dot type available for variable", Locations: empty}
+			}
+			objects, _, ok := memberObjectsInTypeSet(base, chain)
+			if !ok || len(objects) == 0 {
+				return protocol.DefinitionResult{Status: "none", Locations: empty}
+			}
+			site := chooseSite(index.SitesByFile[filePath], filePath)
+			if site == nil {
+				return protocol.DefinitionResult{Status: "unknown", Reason: "no site available for this template file", Locations: empty}
+			}
+			var locations []protocol.Location
+			seenLoc := map[string]bool{}
+			for _, obj := range objects {
+				loc := objectLocation(obj, site.Pkg, site.Fset)
+				if loc == nil {
+					continue
+				}
+				key := fmt.Sprintf("%s:%d:%d", loc.Uri, loc.Range.Start.Line, loc.Range.Start.Character)
+				if seenLoc[key] {
+					continue
+				}
+				seenLoc[key] = true
+				locations = append(locations, *loc)
+			}
+			if len(locations) == 0 {
+				return protocol.DefinitionResult{Status: "none", Locations: empty}
+			}
+			return protocol.DefinitionResult{Status: "ok", Locations: locations}
+		}
+	}
+
 	// FuncMap functions.
 	if selected.kind == "ident" && (selIdx == 0 || tokens[selIdx-1].kind != "dot") {
 		set := primarySetForFile(index, filePath)
@@ -393,6 +489,13 @@ func definitionLocation(def *TemplateDefinition, graph *TemplateGraph, root stri
 	}
 	r := protoRange(tf.LineIndex().RangeAt(def.NameStart, def.NameEnd))
 	return &protocol.Location{Uri: fileURI(def.File), Range: r}
+}
+
+func flowEnvAtFor(index *Index, filePath, text string, action *scan.Action, parsed scan.Result) (flowEnv, bool) {
+	actionIndex := actionIndexByStart(parsed.Actions, action.StartByte)
+	set := primarySetForFile(index, filePath)
+	graph := graphWithOverride(set, index.Root, filePath, text)
+	return analyzeGraphFlow(index, graph).envFor(filePath, actionIndex)
 }
 
 func actionIndexByStart(actions []scan.Action, startByte int) int {

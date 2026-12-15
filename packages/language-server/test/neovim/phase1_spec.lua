@@ -25,12 +25,18 @@ local helper_bin = vim.env.GOHTML_HELPER_BIN
 local fixture_dir = vim.env.GOHTML_FIXTURE_DIR
 local html_project_dir = vim.env.GOHTML_HTML_PROJECT_DIR
 local no_html_project_dir = vim.env.GOHTML_NO_HTML_PROJECT_DIR
+local custom_delim_project_dir = vim.env.GOHTML_CUSTOM_DELIM_PROJECT_DIR
+local orphan_project_dir = vim.env.GOHTML_ORPHAN_PROJECT_DIR
+local bad_delim_project_dir = vim.env.GOHTML_BAD_DELIM_PROJECT_DIR
 local nvim_runtime = vim.env.GOHTML_RUNTIME
 local result_file = vim.env.GOHTML_RESULT_FILE
 for name, value in pairs({
   GOHTML_NODE = node, GOHTML_SERVER_ENTRY = server_entry, GOHTML_HELPER_BIN = helper_bin,
   GOHTML_FIXTURE_DIR = fixture_dir, GOHTML_HTML_PROJECT_DIR = html_project_dir,
   GOHTML_NO_HTML_PROJECT_DIR = no_html_project_dir,
+  GOHTML_CUSTOM_DELIM_PROJECT_DIR = custom_delim_project_dir,
+  GOHTML_ORPHAN_PROJECT_DIR = orphan_project_dir,
+  GOHTML_BAD_DELIM_PROJECT_DIR = bad_delim_project_dir,
   GOHTML_RUNTIME = nvim_runtime, GOHTML_RESULT_FILE = result_file,
 }) do
   if not value then fail('missing environment variable ' .. name) end
@@ -332,10 +338,52 @@ local function main()
   assert_true(formatted_ok, 'GohtmlFormat did not indent template: ' .. vim.inspect(vim.api.nvim_buf_get_lines(format_buf, 0, -1, false)))
   summary.formatted = vim.api.nvim_buf_get_lines(format_buf, 0, -1, false)
 
+  -- 7b. Phase 2 rename/code actions/symbols/links/signature and custom delimiters.
+  assert_true(vim.fn.exists(':GohtmlRename') > 0, 'GohtmlRename command missing')
+  assert_true(vim.fn.exists(':GohtmlCodeAction') > 0, 'GohtmlCodeAction command missing')
+  local rename_resp = request_lsp(page_buf, 'textDocument/rename', {
+    textDocument = { uri = vim.uri.from_buf(page_buf) },
+    position = make_position_params(page_buf, card_line, card_col).position,
+    newName = 'panel',
+  })
+  assert_true(rename_resp ~= nil and rename_resp.changes ~= nil, 'template rename returned no changes: ' .. vim.inspect(rename_resp))
+  local symbols_resp = request_lsp(page_buf, 'textDocument/documentSymbol', { textDocument = { uri = vim.uri.from_buf(page_buf) } })
+  assert_true(type(symbols_resp) == 'table' and #symbols_resp > 0, 'document symbols missing')
+  local links_resp = request_lsp(page_buf, 'textDocument/documentLink', { textDocument = { uri = vim.uri.from_buf(page_buf) } })
+  assert_true(type(links_resp) == 'table' and #links_resp > 0, 'document links missing')
+  local sig_resp = request_lsp(page_buf, 'textDocument/signatureHelp', {
+    textDocument = { uri = vim.uri.from_buf(page_buf) },
+    position = make_position_params(page_buf, upper_line, upper_col).position,
+  })
+  assert_true(sig_resp ~= nil and type(sig_resp.signatures) == 'table', 'signature help missing')
+
+  local custom_path = custom_delim_project_dir .. '/page.gotmpl'
+  local custom_buf = open_file(custom_path, 'gotmpl')
+  local _, custom_labels = wait_completion(custom_buf, '[[.Name]]', #'[[.Na', 'Name')
+  assert_contains(custom_labels, 'Name', 'custom delimiter completion missing Name')
+
+  local orphan_path = orphan_project_dir .. '/page.gotmpl'
+  local orphan_buf = open_file(orphan_path, 'gotmpl')
+  local orphan_uri = vim.uri.from_buf(orphan_buf)
+  local orphan_actions
+  local orphan_ok = vim.wait(20000, function()
+    local res = request_lsp(orphan_buf, 'textDocument/codeAction', {
+      textDocument = { uri = orphan_uri },
+      range = { start = { line = 0, character = 0 }, ['end'] = { line = 0, character = 1 } },
+      context = { diagnostics = {} },
+    })
+    if type(res) == 'table' and #res > 0 then orphan_actions = res; return true end
+    return false
+  end, 150)
+  assert_true(orphan_ok, 'orphan template code action missing')
+  assert_true(orphan_actions[1].edit ~= nil and orphan_actions[1].title:find('Associate', 1, true) ~= nil, 'orphan quickfix edit missing')
+  summary.phase2 = { rename = true, symbols = true, links = true, signature = true, custom_delims = custom_labels, code_action = orphan_actions[1].title }
+
   -- 8. One client per buffer and no gopls anywhere.
   for _, entry in ipairs({
     { 'page', page_buf }, { 'gohtml', gohtml_buf }, { 'tmpl', tmpl_buf }, { 'probe', probe_buf },
     { 'clean', clean_buf }, { 'html_page', html_page }, { 'bad', bad_buf }, { 'format', format_buf },
+    { 'custom_delim', custom_buf }, { 'orphan', orphan_buf },
   }) do
     local bufnr = entry[2]
     local clients = clients_for(bufnr)
@@ -361,6 +409,11 @@ local function main()
   end
   assert_true(find_item(healthy, 'ok', 'Go helper handshake succeeded') ~= nil, 'health: helper handshake not OK: ' .. vim.inspect(healthy))
   assert_true(find_item(healthy, 'ok', 'No gopls-on-template conflict') ~= nil, 'health: gopls check not OK')
+  assert_true(find_item(healthy, 'ok', 'Go toolchain available') ~= nil, 'health: Go toolchain check missing')
+  assert_true(find_item(healthy, 'ok', 'Escaping fork available') ~= nil, 'health: escaping fork check missing')
+  local expected_transport = (main_client.server_capabilities and main_client.server_capabilities.diagnosticProvider) and 'pull' or 'push'
+  assert_true(find_item(healthy, 'ok', 'Diagnostics transport: ' .. expected_transport) ~= nil,
+    'health: expected diagnostics transport ' .. expected_transport .. ' missing: ' .. vim.inspect(healthy))
   assert_true(find_item(healthy, 'error', '') == nil, 'health: unexpected error on healthy project: ' .. vim.inspect(healthy))
   summary.health = healthy
 
@@ -376,6 +429,7 @@ local function main()
   local no_node = health.run({ root_dir = html_project_dir, helper_path = helper_bin })
   vim.env.PATH = old_path
   assert_true(find_item(no_node, 'warn', 'node was not found') ~= nil, 'health: missing node not reported as WARN: ' .. vim.inspect(no_node))
+  assert_true(find_item(no_node, 'warn', 'go was not found') ~= nil, 'health: missing go not reported as WARN: ' .. vim.inspect(no_node))
 
   local old_cwd = vim.fn.getcwd()
   local no_ts_dir = vim.fn.tempname()
@@ -404,6 +458,8 @@ local function main()
   local invalid = health.run({ root_dir = bad_root })
   assert_true(find_item(invalid, 'error', 'Project config is invalid') ~= nil, 'health: invalid config not reported as ERROR')
   vim.fn.delete(bad_root, 'rf')
+  local bad_delims = health.run({ root_dir = bad_delim_project_dir, helper_path = helper_bin })
+  assert_true(find_item(bad_delims, 'error', 'delimiters') ~= nil, 'health: invalid delimiters not reported as ERROR: ' .. vim.inspect(bad_delims))
 
   -- Standard :checkhealth command should run and load the health check.
   local check_ok, check_err = pcall(vim.cmd, 'checkhealth gohtml_lsp')

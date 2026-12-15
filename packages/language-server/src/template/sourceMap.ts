@@ -108,12 +108,28 @@ export function validateHostEdit(text: string, edit: HostRange, actions?: Templa
 }
 
 /** Formatting must preserve every action body and order byte-for-byte. */
-export function actionsPreserved(before: string, after: string): boolean {
-  const a = scanTemplateActions(before);
-  const b = scanTemplateActions(after);
+export function actionsPreserved(before: string, after: string, delimiters?: { left: string; right: string }): boolean {
+  const a = scanTemplateActions(before, delimiters);
+  const b = scanTemplateActions(after, delimiters);
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
     if (a[i].raw !== b[i].raw) return false;
   }
   return true;
+}
+
+/**
+ * Validate a rename/code-action edit generated directly against host template
+ * text. The edit must be non-empty and wholly inside one action's content body,
+ * so it can never cross an action delimiter or edit placeholder-only regions.
+ */
+export function validateActionContentEdit(
+  text: string,
+  edit: HostRange,
+  actions?: TemplateAction[],
+  delimiters?: { left: string; right: string },
+): boolean {
+  if (edit.end <= edit.start) return false;
+  const list = actions ?? scanTemplateActions(text, delimiters);
+  return list.some((action) => edit.start >= action.contentStart && edit.end <= action.contentEnd);
 }

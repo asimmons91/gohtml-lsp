@@ -45,7 +45,7 @@ rl.on('line', (line) => {
   const req = JSON.parse(line);
   const respond = (result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result }) + '\\n');
   if (req.method === 'initialize') {
-    respond({ protocolVersion: '0.2.0', helperVersion: 'stub', capabilities: {} });
+    respond({ protocolVersion: '0.3.0', helperVersion: 'stub', capabilities: {} });
   } else if (req.method === 'parseTemplate') {
     if (!stuck) respond({ actions: [], diagnostics: [] });
   } else if (req.method === 'completeAction') {
@@ -59,7 +59,7 @@ rl.on('line', (line) => {
   );
   try {
     const init = await helper.initialize();
-    assert.equal(init.protocolVersion, '0.2.0');
+    assert.equal(init.protocolVersion, '0.3.0');
     const uri = pathToFileURL(path.join(dir, 'page.gotmpl')).href;
     const complete = helper.completeAction({ uri, text: '{{.User.}}', position: { line: 0, character: 7 } });
     await new Promise((resolve) => setTimeout(resolve, 25));

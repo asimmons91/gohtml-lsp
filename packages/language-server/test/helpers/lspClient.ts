@@ -23,6 +23,7 @@ export interface LspClientOptions {
   env?: NodeJS.ProcessEnv;
   args?: string[];
   initializationOptions?: unknown;
+  capabilities?: Record<string, any>;
 }
 
 /**
@@ -35,10 +36,11 @@ export class LspTestClient {
   private buffer = Buffer.alloc(0);
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
-  private readonly notifications: Array<{ method: string; params: any }> = [];
   private readonly stderrChunks: string[] = [];
   serverCapabilities: InitializeResult['capabilities'] = {};
   diagnostics = new Map<string, Diagnostic[]>();
+  publishDiagnosticsCount = 0;
+  notifications: Array<{ method: string; params: any }> = [];
 
   constructor(private readonly options: LspClientOptions) {}
 
@@ -83,7 +85,13 @@ export class LspTestClient {
           },
           hover: { dynamicRegistration: false, contentFormat: ['markdown', 'plaintext'] },
           publishDiagnostics: { relatedInformation: true },
+          ...(this.options.capabilities?.textDocument ?? {}),
         },
+        ...Object.fromEntries(
+          Object.entries(this.options.capabilities ?? {})
+            .filter(([key]) => key !== 'textDocument')
+            .map(([key, value]) => [key, { ...(value ?? {}) }]),
+        ),
       },
       initializationOptions: this.options.initializationOptions ?? {},
     });
@@ -94,6 +102,10 @@ export class LspTestClient {
 
   get stderr(): string {
     return this.stderrChunks.join('');
+  }
+
+  get pid(): number | undefined {
+    return this.child?.pid;
   }
 
   request<T>(method: string, params: unknown, timeoutMs = 30_000): Promise<T> {
@@ -268,6 +280,7 @@ export class LspTestClient {
     // Notification.
     if (message.method === 'textDocument/publishDiagnostics') {
       this.diagnostics.set(message.params.uri, message.params.diagnostics ?? []);
+      this.publishDiagnosticsCount++;
       this.notifications.push({ method: message.method, params: message.params });
       return;
     }

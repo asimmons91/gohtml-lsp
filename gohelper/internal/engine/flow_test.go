@@ -252,3 +252,100 @@ func main() {
 		t.Fatalf("recursive call-edge labels = %v, want User members", recLabels)
 	}
 }
+
+func TestBranchShadowingPipelineVarsRangeAndElseIf(t *testing.T) {
+	pageText := strings.Join([]string{
+		`{{$x := .User}}{{if .Flag}}{{$x := .Admin}}{{end}}<span>shadow {{$x}}</span>`,
+		`{{range $i, $item := .Items}}<span>{{$i}}:{{$item.Name}}</span>{{end}}`,
+		`{{with $u := .User}}<span>{{$u.Name}}</span>{{end}}`,
+		`{{if .Flag}}<span>{{.User.Name}}</span>{{else if .Other}}<span>{{.Admin.Name}}</span>{{else}}<span>none</span>{{end}}`,
+	}, "\n")
+	root, m := readyFlowManager(t, map[string]string{
+		"main.go": `package main
+
+import (
+	"html/template"
+	"os"
+)
+
+type User struct{ Name, Email string }
+type Admin struct{ Name, Role string }
+type PageData struct {
+	User User
+	Admin Admin
+	Items []User
+	Flag bool
+	Other bool
+}
+
+func main() {
+	tmpl := template.Must(template.ParseFiles("page.gotmpl"))
+	_ = tmpl.Execute(os.Stdout, PageData{})
+}
+`,
+		"page.gotmpl": pageText,
+	})
+	pageFile := filepath.Join(root, "page.gotmpl")
+
+	// Shadowed branch declaration must not widen the outer variable.
+	off := strings.Index(pageText, "shadow {{$x}}") + len("shadow {{$x")
+	hover := m.Hover(fileURI(pageFile), pageText, flowPos(pageText, off))
+	if hover.Status != "ok" || strings.Contains(hover.Contents, "Admin") || !strings.Contains(hover.Contents, "User") {
+		t.Fatalf("shadowed variable hover = %+v", hover)
+	}
+
+	// Range key and element variables.
+	off = strings.Index(pageText, "{{$i}}") + len("{{$i")
+	hover = m.Hover(fileURI(pageFile), pageText, flowPos(pageText, off))
+	if hover.Status != "ok" || !strings.Contains(hover.Contents, "int") {
+		t.Fatalf("range key hover = %+v", hover)
+	}
+	off = strings.Index(pageText, "{{$item.Name}}") + len("{{$item.Name")
+	hover = m.Hover(fileURI(pageFile), pageText, flowPos(pageText, off))
+	if hover.Status != "ok" || !strings.Contains(hover.Contents, "Name") {
+		t.Fatalf("range item hover = %+v", hover)
+	}
+
+	// With pipeline declaration.
+	off = strings.Index(pageText, "{{$u.Name}}") + len("{{$u.Name")
+	hover = m.Hover(fileURI(pageFile), pageText, flowPos(pageText, off))
+	if hover.Status != "ok" || !strings.Contains(hover.Contents, "Name") {
+		t.Fatalf("with pipeline variable hover = %+v", hover)
+	}
+
+	// Else-if branch uses the same dot type and does not fabricate fields.
+	off = strings.Index(pageText, "{{.Admin.Name}}") + len("{{.Admin.Name")
+	hover = m.Hover(fileURI(pageFile), pageText, flowPos(pageText, off))
+	if hover.Status != "ok" || !strings.Contains(hover.Contents, "field `Name`") {
+		t.Fatalf("else-if dot hover = %+v", hover)
+	}
+}
+
+func TestElseWithAndPipelineBranches(t *testing.T) {
+	pageText := `{{with .Maybe}}{{.Name}}{{else with .Admin}}{{.Role}}{{end}}`
+	root, m := readyFlowManager(t, map[string]string{
+		"main.go": `package main
+
+import (
+	"html/template"
+	"os"
+)
+
+type User struct{ Name string }
+type Admin struct{ Role string }
+type PageData struct{ Maybe User; Admin Admin }
+
+func main() {
+	tmpl := template.Must(template.ParseFiles("page.gotmpl"))
+	_ = tmpl.Execute(os.Stdout, PageData{})
+}
+`,
+		"page.gotmpl": pageText,
+	})
+	pageFile := filepath.Join(root, "page.gotmpl")
+	off := strings.Index(pageText, "{{.Role}}") + len("{{.Role")
+	hover := m.Hover(fileURI(pageFile), pageText, flowPos(pageText, off))
+	if hover.Status != "ok" || !strings.Contains(hover.Contents, "field `Role`") {
+		t.Fatalf("else-with dot hover = %+v", hover)
+	}
+}

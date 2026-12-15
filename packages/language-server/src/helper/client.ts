@@ -2,6 +2,8 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface, type Interface } from 'node:readline';
 import {
   PROTOCOL_VERSION,
+  type CodeActionParams,
+  type CodeActionResult,
   type CompleteActionParams,
   type CompletionResult,
   type ConfigureParams,
@@ -10,6 +12,12 @@ import {
   type DefinitionResult,
   type DiagnosticsParams,
   type DiagnosticsResult,
+  type DocumentLinksParams,
+  type DocumentLinksResult,
+  type DocumentSymbolsParams,
+  type DocumentSymbolsResult,
+  type FoldingRangeParams,
+  type FoldingRangesResult,
   type FormatParams,
   type FormatResult,
   type HoverParams,
@@ -17,9 +25,17 @@ import {
   type InitializeResult,
   type ParseTemplateParams,
   type ParseTemplateResult,
+  type PrepareRenameParams,
+  type PrepareRenameResult,
   type ProjectIndexedNotification,
   type ProjectStatusParams,
   type ProjectStatusResult,
+  type ReferencesParams,
+  type ReferencesResult,
+  type RenameParams,
+  type RenameResult,
+  type SignatureHelpParams,
+  type SignatureHelpResult,
 } from '../../../protocol/src/index';
 
 interface Pending {
@@ -118,6 +134,38 @@ export class HelperClient {
     return this.request<DiagnosticsResult>('diagnostics', params);
   }
 
+  async signatureHelp(params: SignatureHelpParams): Promise<SignatureHelpResult> {
+    return this.request<SignatureHelpResult>('signatureHelp', params);
+  }
+
+  async references(params: ReferencesParams): Promise<ReferencesResult> {
+    return this.request<ReferencesResult>('references', params);
+  }
+
+  async prepareRename(params: PrepareRenameParams): Promise<PrepareRenameResult> {
+    return this.request<PrepareRenameResult>('prepareRename', params);
+  }
+
+  async rename(params: RenameParams): Promise<RenameResult> {
+    return this.request<RenameResult>('rename', params);
+  }
+
+  async documentSymbols(params: DocumentSymbolsParams): Promise<DocumentSymbolsResult> {
+    return this.request<DocumentSymbolsResult>('documentSymbols', params);
+  }
+
+  async foldingRanges(params: FoldingRangeParams): Promise<FoldingRangesResult> {
+    return this.request<FoldingRangesResult>('foldingRanges', params);
+  }
+
+  async documentLinks(params: DocumentLinksParams): Promise<DocumentLinksResult> {
+    return this.request<DocumentLinksResult>('documentLinks', params);
+  }
+
+  async codeActions(params: CodeActionParams): Promise<CodeActionResult> {
+    return this.request<CodeActionResult>('codeActions', params);
+  }
+
   async format(params: FormatParams): Promise<FormatResult> {
     return this.request<FormatResult>('format', params);
   }
@@ -174,7 +222,8 @@ export class HelperClient {
 
   private spawnChild(): ChildProcessWithoutNullStreams {
     this.log(`starting helper ${this.binPath}`);
-    const child = spawn(this.binPath, [], {
+    const winScript = process.platform === 'win32' && /\.(?:mjs|cjs|js)$/i.test(this.binPath);
+    const child = spawn(winScript ? process.execPath : this.binPath, winScript ? [this.binPath] : [], {
       cwd: this.cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
     });

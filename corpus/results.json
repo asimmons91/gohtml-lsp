@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-14T11:44:08.598Z",
+  "generatedAt": "2026-12-15T01:10:36.952Z",
   "environment": {
     "platform": "linux",
     "arch": "x64",
     "node": "v26.13.1",
-    "helperProtocol": "0.2.0",
-    "timeoutMs": 120000
+    "helperProtocol": "0.3.0",
+    "timeoutMs": 60000
   },
   "manifest": "corpus/manifest.json",
   "projects": [
@@ -29,30 +29,30 @@
       "dotActions": 19,
       "diagnostics": 0,
       "dotCompletion": {
-        "concrete": 4,
-        "dynamic": 0,
-        "unresolved": 15,
+        "concrete": 8,
+        "dynamic": 2,
+        "unresolved": 9,
         "unresolvedReasons": {
-          "no supported template call site": "15"
+          "no dot type available for this template file": "9"
         }
       },
       "completionLatencyMs": {
         "count": 19,
-        "p50Ms": 0.2,
-        "p95Ms": 0.7,
-        "maxMs": 0.7
+        "p50Ms": 0.3,
+        "p95Ms": 0.6,
+        "maxMs": 0.6
       },
       "parseLatencyMs": {
         "count": 15,
-        "p50Ms": 0.1,
-        "p95Ms": 0.3,
-        "maxMs": 0.3
+        "p50Ms": 0.2,
+        "p95Ms": 0.6,
+        "maxMs": 0.6
       },
-      "indexReadyMs": 707.6,
+      "indexReadyMs": 650.5,
       "indexState": "ready",
       "candidatePackages": 2,
       "indexedPackages": 2,
-      "helperError": null,
+      "helperError": "Hugo adapter found no template files in layouts",
       "helperFailure": null,
       "notes": "Phase 1 medium acceptance project. Static multi-file login/flashes set with define/template usage; dynamic page templates remain partial and must not produce false diagnostics."
     },
@@ -83,9 +83,9 @@
       },
       "completionLatencyMs": {
         "count": 8,
-        "p50Ms": 0.2,
-        "p95Ms": 0.5,
-        "maxMs": 0.5
+        "p50Ms": 0.3,
+        "p95Ms": 0.6,
+        "maxMs": 0.6
       },
       "parseLatencyMs": {
         "count": 2,
@@ -93,7 +93,7 @@
         "p95Ms": 0.4,
         "maxMs": 0.4
       },
-      "indexReadyMs": 560.7,
+      "indexReadyMs": 541.8,
       "indexState": "ready",
       "candidatePackages": 2,
       "indexedPackages": 1,
@@ -120,27 +120,27 @@
       "dotActions": 64,
       "diagnostics": 0,
       "dotCompletion": {
-        "concrete": 0,
+        "concrete": 4,
         "dynamic": 0,
-        "unresolved": 64,
+        "unresolved": 60,
         "unresolvedReasons": {
-          "no supported template call site": "62",
-          "unsupported identifier prefix": "2"
+          "no dot type available for this template file": "58",
+          "string literals have no template completions": "2"
         }
       },
       "completionLatencyMs": {
         "count": 64,
-        "p50Ms": 0.1,
+        "p50Ms": 0.2,
         "p95Ms": 0.3,
-        "maxMs": 0.3
+        "maxMs": 0.4
       },
       "parseLatencyMs": {
         "count": 17,
         "p50Ms": 0.1,
-        "p95Ms": 0.6,
-        "maxMs": 0.6
+        "p95Ms": 0.4,
+        "maxMs": 0.4
       },
-      "indexReadyMs": 617.6,
+      "indexReadyMs": 593.3,
       "indexState": "ready",
       "candidatePackages": 3,
       "indexedPackages": 3,
@@ -171,22 +171,22 @@
         "dynamic": 0,
         "unresolved": 25,
         "unresolvedReasons": {
-          "no supported template call site": "25"
+          "no dot type available for this template file": "25"
         }
       },
       "completionLatencyMs": {
         "count": 25,
-        "p50Ms": 0.1,
-        "p95Ms": 0.4,
-        "maxMs": 0.6
+        "p50Ms": 0.2,
+        "p95Ms": 0.3,
+        "maxMs": 0.4
       },
       "parseLatencyMs": {
         "count": 2,
-        "p50Ms": 0.2,
-        "p95Ms": 0.4,
-        "maxMs": 0.4
+        "p50Ms": 0.1,
+        "p95Ms": 0.8,
+        "maxMs": 0.8
       },
-      "indexReadyMs": 618.7,
+      "indexReadyMs": 566.8,
       "indexState": "ready",
       "candidatePackages": 2,
       "indexedPackages": 2,

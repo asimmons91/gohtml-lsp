@@ -1,12 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { HelperClient } from '../packages/language-server/src/helper/client';
+import { PROTOCOL_VERSION } from '../packages/protocol/src/index';
 import { scanTemplateActions, trimmedContent } from '../packages/language-server/src/template/scanner';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const DEFAULT_HELPER_BIN = process.env.GOHTML_HELPER_BIN ?? path.join(ROOT, 'gohelper', 'bin', 'gohtml-go-helper');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const DEFAULT_HELPER_BIN = process.env.GOHTML_HELPER_BIN ?? path.join(ROOT, 'gohelper', 'bin', process.platform === 'win32' ? 'gohtml-go-helper.exe' : 'gohtml-go-helper');
 
 interface CorpusProject {
   id: string;
@@ -262,7 +263,7 @@ const output = {
     platform: process.platform,
     arch: process.arch,
     node: process.version,
-    helperProtocol: '0.2.0',
+    helperProtocol: PROTOCOL_VERSION,
     timeoutMs: TIMEOUT_MS,
   },
   manifest: 'corpus/manifest.json',

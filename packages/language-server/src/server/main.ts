@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { URI } from 'vscode-uri';
 import {
   createConnection,
   createServer,
@@ -14,7 +15,7 @@ import { create as createHtmlService } from 'volar-service-html';
 import { create as createTypeScriptServices } from 'volar-service-typescript';
 import { ErrorCodes, ResponseError } from 'vscode-languageserver';
 import { HelperClient } from '../helper/client';
-import { ConfigManager, parseCliArgs, toProjectSettings, type GohtmlConfig } from '../config';
+import { ConfigManager, configAllowsExtension, parseCliArgs, toProjectSettings, type GohtmlConfig } from '../config';
 import { resolveHelperBin, resolveTypescriptLibDir } from '../paths';
 import { createGotmplLanguagePlugin } from './languagePlugin';
 import { createTemplateServicePlugin } from './templateService';
@@ -160,6 +161,18 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
   const parsedCli = parseCliArgs(argv);
   const configPath = options.configPath ?? parsedCli.configPath;
   const connection = createConnection();
+  let pullDiagnostics = false;
+  let pullRefreshSupported = false;
+  let postProcessResult: ((method: string, params: any, result: any) => any) | undefined;
+  const originalSendDiagnostics = connection.sendDiagnostics?.bind(connection);
+  if (originalSendDiagnostics) {
+    connection.sendDiagnostics = ((params: any) => {
+      // Exactly one diagnostic transport per client: when pull diagnostics are
+      // negotiated, Volar's push publications are suppressed.
+      if (pullDiagnostics) return Promise.resolve();
+      return originalSendDiagnostics(params);
+    }) as typeof connection.sendDiagnostics;
+  }
   for (const method of LSP_REQUEST_HANDLER_METHODS) {
     const original = (connection as any)[method]?.bind(connection);
     if (typeof original !== 'function') continue;
@@ -168,7 +181,11 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
         if (!isValidLspRequestParams(method, params)) {
           throw new ResponseError(ErrorCodes.InvalidParams, `${method.slice(2)} received invalid params`);
         }
-        return handler(params, ...rest);
+        const result = handler(params, ...rest);
+        if (result && typeof result.then === 'function') {
+          return result.then((value: any) => (postProcessResult ? postProcessResult(method, params, value) : value));
+        }
+        return postProcessResult ? postProcessResult(method, params, result) : result;
       });
   }
   const server = createServer(connection);
@@ -194,9 +211,19 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
     refreshTimer = setTimeout(() => {
       refreshTimer = undefined;
       try {
-        void server.languageFeatures.requestRefresh(false).catch((error) => {
-          console.error(`[gohtml-lsp] refresh failed: ${String(error)}`);
-        });
+        if (pullDiagnostics) {
+          if (pullRefreshSupported) {
+            try {
+              connection.languages.diagnostics.refresh();
+            } catch (error) {
+              console.error(`[gohtml-lsp] pull diagnostic refresh failed: ${String(error)}`);
+            }
+          }
+        } else {
+          void server.languageFeatures.requestRefresh(false).catch((error) => {
+            console.error(`[gohtml-lsp] refresh failed: ${String(error)}`);
+          });
+        }
       } catch (error) {
         console.error(`[gohtml-lsp] refresh failed: ${String(error)}`);
       }
@@ -328,11 +355,58 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
   };
 
   connection.onInitialize((params: InitializeParams): InitializeResult => {
+    const clientCaps = params.capabilities as any;
+    pullDiagnostics = Boolean(clientCaps?.textDocument?.diagnostic || clientCaps?.workspace?.diagnostics);
+    pullRefreshSupported = Boolean(clientCaps?.workspace?.diagnostics?.refreshSupport);
     rootPath = rootPathFromParams(params);
     rootUri = pathToFileURL(rootPath).href;
     const initOptions = (params.initializationOptions as any)?.gohtml ?? params.initializationOptions;
     configManager = new ConfigManager({ rootPath, initOptions, configPath });
     logIssues(configManager.issues);
+    const isTemplateUri = (uri: string): boolean => {
+      try {
+        if (!uri.startsWith('file:')) return false;
+        return configAllowsExtension(configManager!.config, fileURLToPath(uri));
+      } catch {
+        return false;
+      }
+    };
+    const isProjectScriptUri = (uri: string): boolean => {
+      try {
+        const fsPath = URI.parse(uri).fsPath;
+        return /\.(?:ts|tsx|js|jsx|mjs|cjs)$/i.test(fsPath);
+      } catch {
+        return false;
+      }
+    };
+    postProcessResult = (method, params, result) => {
+      if (!result || !configManager) return result;
+      const requestUri = typeof params?.textDocument?.uri === 'string' ? params.textDocument.uri : '';
+      if (!requestUri || !isTemplateUri(requestUri)) return result;
+      if (method === 'onRenameRequest') {
+        const edit = result as { changes?: Record<string, unknown>; documentChanges?: Array<{ textDocument?: { uri?: string } }> };
+        for (const uri of Object.keys(edit.changes ?? {})) {
+          if (!isTemplateUri(uri)) return null;
+        }
+        for (const change of edit.documentChanges ?? []) {
+          const uri = change?.textDocument?.uri;
+          if (uri && !isTemplateUri(uri)) return null;
+        }
+        return result;
+      }
+      if (method === 'onReferences') {
+        if (!Array.isArray(result)) return result;
+        return result.filter((loc: any) => {
+          const uri = typeof loc?.uri === 'string' ? loc.uri : '';
+          if (!uri) return false;
+          if (isTemplateUri(uri)) return true;
+          // Keep Go declaration locations (FuncMap/builtins) but reject
+          // project TypeScript/JavaScript files outside the template script.
+          return !isProjectScriptUri(uri);
+        });
+      }
+      return result;
+    };
     const config: GohtmlConfig = configManager.config;
     helper = new HelperClient({
       binPath: resolveHelperBin(config.helper.path, rootPath),
@@ -403,6 +477,14 @@ export async function runServer(options: RunServerOptions = {}): Promise<void> {
       ],
     );
     result.capabilities.positionEncoding = 'utf-16';
+    if (pullDiagnostics) {
+      result.capabilities.diagnosticProvider = {
+        interFileDependencies: true,
+        workspaceDiagnostics: false,
+      };
+    } else {
+      delete (result.capabilities as any).diagnosticProvider;
+    }
     return result;
   });
 

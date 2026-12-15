@@ -27,6 +27,50 @@ local function executable_ok(exec)
   return vim.fn.executable(exec) == 1
 end
 
+local function validate_delimiters(value, label)
+  if type(value) ~= 'table' then
+    return label .. ' must be an object with left/right strings'
+  end
+  if type(value.left) ~= 'string' or type(value.right) ~= 'string' then
+    return label .. ' left/right must be strings'
+  end
+  if value.left == '' or value.right == '' or value.left == value.right or value.left:find('%s') or value.right:find('%s') then
+    return label .. ' must be distinct non-empty strings without whitespace'
+  end
+  return nil
+end
+
+local function find_platform_helper(cmd)
+  local exe = vim.fn.has('win32') == 1 and 'gohtml-go-helper.exe' or 'gohtml-go-helper'
+  local uname = (vim.uv and vim.uv.os_uname and vim.uv.os_uname()) or {}
+  local sysname = tostring(uname.sysname or ''):lower()
+  local arch = 'linux'
+  if vim.fn.has('win32') == 1 then
+    arch = 'win32'
+  elseif sysname:find('darwin') or vim.fn.has('mac') == 1 then
+    arch = 'darwin'
+  end
+  local machine = tostring(uname.machine or ''):lower()
+  local cpu = 'x64'
+  if machine:find('aarch64') or machine:find('arm64') then cpu = 'arm64' end
+  local label = arch .. '-' .. cpu
+  local candidates = {}
+  if #cmd >= 2 and cmd[2] and cmd[2]:find('%.js$') then
+    local dir = vim.fs.dirname(vim.fn.fnamemodify(cmd[2], ':p'))
+    for _ = 1, 6 do
+      table.insert(candidates, dir .. '/bin/' .. label .. '/' .. exe)
+      table.insert(candidates, dir .. '/node_modules/@gohtml/helper-' .. label .. '/bin/' .. exe)
+      local parent = vim.fs.dirname(dir)
+      if parent == dir then break end
+      dir = parent
+    end
+  end
+  for _, c in ipairs(candidates) do
+    if vim.fn.filereadable(c) == 1 then return c end
+  end
+  return nil
+end
+
 local function find_typescript_sdk(opts, cmd)
   if opts.typescript_path and vim.fn.filereadable(opts.typescript_path) == 1 then return opts.typescript_path end
   local candidates = {}
@@ -86,6 +130,29 @@ function M.run(overrides)
     add('warn', 'node was not found on PATH', 'The Node-based editor server needs Node LTS at runtime')
   end
 
+  -- Go toolchain (needed by the helper's go/packages analysis)
+  if vim.fn.executable('go') == 1 then
+    local gover = vim.trim(vim.fn.system({ 'go', 'version' }))
+    add('ok', 'Go toolchain available (' .. gover .. ')')
+  else
+    add('warn', 'go was not found on PATH', 'Template Go/types analysis needs a Go 1.25+ toolchain')
+  end
+
+  -- gopls presence (installed separately for .go files)
+  if vim.fn.executable('gopls') == 1 then
+    add('ok', 'gopls available on PATH')
+  else
+    add('warn', 'gopls was not found on PATH', 'Install gopls separately for ordinary .go files')
+  end
+
+  -- Packaged/optional platform helper selection
+  local platform_helper = find_platform_helper(cmd)
+  if platform_helper then
+    add('ok', 'Packaged helper binary available: ' .. platform_helper)
+  else
+    add('warn', 'No packaged/optional platform helper found near the server', 'Using configured helper_path/env/PATH or go install fallback')
+  end
+
   -- Helper binary + initialize handshake
   local helper = opts.helper_path
   if not helper or helper == '' then helper = vim.env.GOHTML_HELPER_BIN end
@@ -95,10 +162,16 @@ function M.run(overrides)
   elseif not executable_ok(helper) then
     add('error', 'Configured Go helper is not executable: ' .. helper)
   else
-    local req = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"0.2.0"}}\n'
+    local req = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"0.3.0"}}\n'
     local ok, output = pcall(vim.fn.system, { helper }, req)
     if ok and vim.v.shell_error == 0 and tostring(output):find('"protocolVersion"', 1, true) then
       add('ok', 'Go helper handshake succeeded: ' .. helper)
+      local version = tostring(output):match('"escapeForkVersion":"([^"]+)"')
+      if version and version ~= '' then
+        add('ok', 'Escaping fork available (' .. version .. ')')
+      else
+        add('warn', 'Escaping fork version not reported by helper', 'Update the Go helper for contextual escaping diagnostics')
+      end
     else
       add('error', 'Go helper failed initialize handshake: ' .. helper, tostring(output):sub(1, 300))
     end
@@ -120,7 +193,43 @@ function M.run(overrides)
   if vim.fn.filereadable(config_file) == 1 then
     local decoded, err = read_json(config_file)
     if decoded then
-      add('ok', 'Project config valid: ' .. config_file)
+      local config_error = nil
+      if decoded.delimiters ~= nil then
+        config_error = validate_delimiters(decoded.delimiters, 'delimiters')
+      end
+      if not config_error and type(decoded.templateSets) == 'table' then
+        for i, set in ipairs(decoded.templateSets) do
+          if type(set) == 'table' and set.delimiters ~= nil then
+            config_error = validate_delimiters(set.delimiters, 'templateSets[' .. tostring(i) .. '].delimiters')
+            if config_error then break end
+          end
+        end
+      end
+      if not config_error and decoded.adapters ~= nil then
+        if type(decoded.adapters) ~= 'table' then
+          config_error = 'adapters must be an object'
+        else
+          for name, adapter in pairs(decoded.adapters) do
+            if type(adapter) ~= 'table' then
+              config_error = 'adapters.' .. tostring(name) .. ' must be an object'
+              break
+            end
+            if adapter.templateRoots ~= nil and type(adapter.templateRoots) ~= 'table' then
+              config_error = 'adapters.' .. tostring(name) .. '.templateRoots must be an array'
+              break
+            end
+            if adapter.disabled ~= nil and type(adapter.disabled) ~= 'boolean' then
+              config_error = 'adapters.' .. tostring(name) .. '.disabled must be a boolean'
+              break
+            end
+          end
+        end
+      end
+      if config_error then
+        add('error', 'Project config invalid delimiters/adapters: ' .. config_error, config_file)
+      else
+        add('ok', 'Project config valid: ' .. config_file)
+      end
     else
       add('error', 'Project config is invalid: ' .. config_file, tostring(err))
     end
@@ -153,6 +262,21 @@ function M.run(overrides)
     add('warn', 'gopls may attach to template buffers', gopls_conflict .. '; exclude template filetypes from gopls')
   else
     add('ok', 'No gopls-on-template conflict detected')
+  end
+
+  -- Diagnostics transport state for attached gohtml_lsp clients
+  local transport = nil
+  for _, client in ipairs(vim.lsp.get_clients({ bufnr = bufnr })) do
+    if client.name == 'gohtml_lsp' then
+      local provider = client.server_capabilities and client.server_capabilities.diagnosticProvider
+      transport = provider and 'pull' or 'push'
+      break
+    end
+  end
+  if transport then
+    add('ok', 'Diagnostics transport: ' .. transport)
+  else
+    add('warn', 'No gohtml_lsp client attached to current buffer', 'Open a template buffer to inspect diagnostics transport state')
   end
 
   return items

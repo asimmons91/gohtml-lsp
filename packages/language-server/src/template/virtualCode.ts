@@ -1,5 +1,5 @@
 import type { CodeInformation, CodeMapping, IScriptSnapshot, VirtualCode } from '@volar/language-core';
-import { scanTemplateActions, type TemplateAction } from './scanner';
+import { scanTemplateActions, type TemplateAction, type TemplateDelimiters } from './scanner';
 import { scanHtml, type HtmlAttr, type HtmlRawBlock } from './htmlScan';
 
 export const ALL_ENABLED: CodeInformation = {
@@ -405,8 +405,8 @@ const EVENT_HANDLER_ATTRIBUTES = new Set([
 ]);
 
 /** Analyze a host template and produce all Phase 1 virtual documents and mappings. */
-export function analyzeTemplate(text: string): TemplateAnalysis {
-  const actions = scanTemplateActions(text);
+export function analyzeTemplate(text: string, delimiters?: Partial<TemplateDelimiters>): TemplateAnalysis {
+  const actions = scanTemplateActions(text, delimiters);
   const prelim = scanHtml(genericMask(text, actions));
 
   // Build the final context-aware, same-length HTML mask.
@@ -530,15 +530,19 @@ export class GotmplVirtualCode implements VirtualCode {
   embeddedCodes: VirtualCode[] = [];
   analysis: TemplateAnalysis;
 
-  constructor(snapshot: IScriptSnapshot) {
+  delimiters: Partial<TemplateDelimiters> | undefined;
+
+  constructor(snapshot: IScriptSnapshot, delimiters?: Partial<TemplateDelimiters>) {
     this.snapshot = snapshot;
-    this.analysis = analyzeTemplate(snapshot.getText(0, snapshot.getLength()));
+    this.delimiters = delimiters;
+    this.analysis = analyzeTemplate(snapshot.getText(0, snapshot.getLength()), delimiters);
     this.rebuild(this.analysis);
   }
 
-  update(snapshot: IScriptSnapshot): void {
+  update(snapshot: IScriptSnapshot, delimiters?: Partial<TemplateDelimiters>): void {
     this.snapshot = snapshot;
-    this.analysis = analyzeTemplate(snapshot.getText(0, snapshot.getLength()));
+    if (delimiters) this.delimiters = delimiters;
+    this.analysis = analyzeTemplate(snapshot.getText(0, snapshot.getLength()), this.delimiters);
     this.rebuild(this.analysis);
   }
 

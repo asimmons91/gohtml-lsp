@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ProjectSettings } from '../../../protocol/src/index';
+import type { AdapterSettings, Delimiters, ProjectSettings } from '../../../protocol/src/index';
 
 export interface FormatConfig {
   enabled: boolean;
@@ -11,10 +11,25 @@ export interface FormatConfig {
 
 export interface DiagnosticsConfig {
   undefined: 'warning' | 'error' | 'off';
+  escaping: 'warning' | 'error' | 'off';
 }
 
 export interface TemplateSetOverrideConfig {
   files: string[];
+  dataType?: string;
+  delimiters?: DelimitersConfig;
+}
+
+export interface DelimitersConfig {
+  left: string;
+  right: string;
+}
+
+export interface AdapterConfig extends AdapterSettings {
+  disabled?: boolean;
+  templateRoots?: string[];
+  layoutDirs?: string[];
+  partialDirs?: string[];
   dataType?: string;
 }
 
@@ -25,6 +40,8 @@ export interface GohtmlConfig {
   templateSets: TemplateSetOverrideConfig[];
   dataTypes: Record<string, string>;
   tsconfig?: string | Record<string, unknown>;
+  delimiters: DelimitersConfig;
+  adapters: Record<string, AdapterConfig>;
   format: FormatConfig;
   diagnostics: DiagnosticsConfig;
   go: {
@@ -69,6 +86,8 @@ export const DEFAULT_CONFIG: GohtmlConfig = {
   exclude: ['**/node_modules/**', '**/vendor/**', '**/.git/**', '**/.corpus/**'],
   templateSets: [],
   dataTypes: {},
+  delimiters: { left: '{{', right: '}}' },
+  adapters: {},
   format: {
     enabled: false,
     prettier: false,
@@ -77,6 +96,7 @@ export const DEFAULT_CONFIG: GohtmlConfig = {
   },
   diagnostics: {
     undefined: 'warning',
+    escaping: 'warning',
   },
   go: {
     buildTags: [],
@@ -93,6 +113,8 @@ const TOP_LEVEL_KEYS = new Set([
   'templateSets',
   'dataTypes',
   'tsconfig',
+  'delimiters',
+  'adapters',
   'format',
   'diagnostics',
   'go',
@@ -119,6 +141,55 @@ function normalizeExtension(ext: string): string {
   const trimmed = ext.trim().toLowerCase();
   if (!trimmed) return trimmed;
   return trimmed.startsWith('.') ? trimmed : `.${trimmed}`;
+}
+
+export function parseDelimiters(value: unknown, field: string, issues: ConfigIssue[]): DelimitersConfig | undefined {
+  if (!isRecord(value)) {
+    issues.push(issue('error', `${field} must be an object with left and right; ignored`));
+    return undefined;
+  }
+  if (typeof value.left !== 'string' || typeof value.right !== 'string') {
+    issues.push(issue('error', `${field}.left and ${field}.right must be strings; ignored`));
+    return undefined;
+  }
+  const left = value.left;
+  const right = value.right;
+  if (left === '' || right === '' || left === right || /\s/.test(left) || /\s/.test(right)) {
+    issues.push(issue('error', `${field} must be two distinct non-empty delimiter strings without whitespace; ignored`));
+    return undefined;
+  }
+  for (const key of Object.keys(value)) {
+    if (key !== 'left' && key !== 'right') issues.push(issue('warning', `${field}: unknown field "${key}" ignored`));
+  }
+  return { left, right };
+}
+
+function parseAdapterSettings(value: unknown, field: string, issues: ConfigIssue[]): AdapterSettings | undefined {
+  if (!isRecord(value)) {
+    issues.push(issue('error', `${field} must be an object; ignored`));
+    return undefined;
+  }
+  const out: AdapterSettings = {};
+  for (const key of Object.keys(value)) {
+    if (!['disabled', 'templateRoots', 'layoutDirs', 'partialDirs', 'dataType'].includes(key)) {
+      issues.push(issue('warning', `${field}: unknown field "${key}" ignored`));
+    }
+  }
+  if (value.disabled !== undefined) {
+    if (typeof value.disabled === 'boolean') out.disabled = value.disabled;
+    else issues.push(issue('error', `${field}.disabled must be a boolean; ignored`));
+  }
+  for (const key of ['templateRoots', 'layoutDirs', 'partialDirs'] as const) {
+    if (value[key] !== undefined) {
+      const v = stringArray(value[key], `${field}.${key}`, issues);
+      if (v) out[key] = v;
+    }
+  }
+  if (value.dataType !== undefined) {
+    if (typeof value.dataType === 'string' && value.dataType.trim() !== '') out.dataType = value.dataType;
+    else issues.push(issue('error', `${field}.dataType must be a non-empty string; ignored`));
+  }
+  return out;
 }
 
 /** Validate a raw JSON object from any config layer. Invalid fields are dropped with an error issue. */
@@ -167,6 +238,10 @@ export function parseConfigObject(raw: unknown, source = 'config'): ConfigLayerR
             set.dataType = entry.dataType;
           }
         }
+        if (entry.delimiters !== undefined) {
+          const delims = parseDelimiters(entry.delimiters, `${source}.templateSets[${index}].delimiters`, issues);
+          if (delims) set.delimiters = delims;
+        }
         sets.push(set);
       }
       out.templateSets = sets;
@@ -184,6 +259,26 @@ export function parseConfigObject(raw: unknown, source = 'config'): ConfigLayerR
       out.tsconfig = raw.tsconfig as string | Record<string, unknown>;
     } else {
       issues.push(issue('error', `${source}.tsconfig must be a string path or an object; field ignored`));
+    }
+  }
+  if (raw.delimiters !== undefined) {
+    const delims = parseDelimiters(raw.delimiters, `${source}.delimiters`, issues);
+    if (delims) out.delimiters = delims;
+  }
+  if (raw.adapters !== undefined) {
+    if (!isRecord(raw.adapters)) {
+      issues.push(issue('error', `${source}.adapters must be an object; using defaults`));
+    } else {
+      const adapters: Record<string, AdapterSettings> = {};
+      for (const [name, value] of Object.entries(raw.adapters)) {
+        if (!['hugo', 'gin', 'echo', 'fiber'].includes(name)) {
+          issues.push(issue('warning', `${source}.adapters: unknown adapter "${name}" ignored`));
+          continue;
+        }
+        const settings = parseAdapterSettings(value, `${source}.adapters.${name}`, issues);
+        if (settings) adapters[name] = settings;
+      }
+      out.adapters = adapters;
     }
   }
   if (raw.format !== undefined) {
@@ -230,8 +325,15 @@ export function parseConfigObject(raw: unknown, source = 'config'): ConfigLayerR
           issues.push(issue('error', `${source}.diagnostics.undefined must be "warning", "error", or "off"; ignored`));
         }
       }
+      if (raw.diagnostics.escaping !== undefined) {
+        if (raw.diagnostics.escaping === 'warning' || raw.diagnostics.escaping === 'error' || raw.diagnostics.escaping === 'off') {
+          diagnostics.escaping = raw.diagnostics.escaping;
+        } else {
+          issues.push(issue('error', `${source}.diagnostics.escaping must be "warning", "error", or "off"; ignored`));
+        }
+      }
       for (const key of Object.keys(raw.diagnostics)) {
-        if (key !== 'undefined') issues.push(issue('warning', `${source}.diagnostics: unknown field "${key}" ignored`));
+        if (key !== 'undefined' && key !== 'escaping') issues.push(issue('warning', `${source}.diagnostics: unknown field "${key}" ignored`));
       }
       out.diagnostics = diagnostics;
     }
@@ -340,11 +442,64 @@ export function toProjectSettings(config: GohtmlConfig): ProjectSettings {
     templateExtensions: config.templateExtensions,
     templateRoots: config.templateRoots,
     exclude: config.exclude,
-    templateSets: config.templateSets.map((set) => ({ files: set.files, dataType: set.dataType })),
+    templateSets: config.templateSets.map((set) => ({
+      files: set.files,
+      dataType: set.dataType,
+      delimiters: set.delimiters,
+    })),
     dataTypes: config.dataTypes,
     goBuildTags: config.go.buildTags,
     undefinedDiagnosticSeverity: config.diagnostics.undefined,
+    escapingDiagnosticSeverity: config.diagnostics.escaping,
+    delimiters: config.delimiters,
+    adapters: config.adapters,
   };
+}
+
+function globToRegExp(pattern: string): RegExp {
+  let out = '^';
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i];
+    if (c === '*') {
+      if (pattern[i + 1] === '*') {
+        i++;
+        if (pattern[i + 1] === '/') {
+          i++;
+          out += '(?:.*/)?';
+        } else {
+          out += '.*';
+        }
+      } else {
+        out += '[^/]*';
+      }
+    } else if (c === '?') {
+      out += '[^/]';
+    } else if (/[.+^${}()|[\]\\]/.test(c)) {
+      out += `\\${c}`;
+    } else {
+      out += c;
+    }
+  }
+  out += '$';
+  return new RegExp(out);
+}
+
+function configPatternMatches(rootPath: string, filePath: string, pattern: string): boolean {
+  const normalizedPattern = pattern.replace(/\\/g, '/');
+  const rel = path.relative(rootPath, filePath).replace(/\\/g, '/');
+  const base = path.basename(filePath);
+  return globToRegExp(normalizedPattern).test(rel) || globToRegExp(normalizedPattern).test(base) || normalizedPattern === rel || normalizedPattern === base;
+}
+
+/** Resolve delimiters for a file, honoring per-template-set overrides. */
+export function delimitersForFile(config: GohtmlConfig, filePath: string, rootPath: string): DelimitersConfig {
+  for (const set of config.templateSets) {
+    if (!set.delimiters) continue;
+    if (set.files.some((pattern) => configPatternMatches(rootPath, filePath, pattern))) {
+      return { ...set.delimiters };
+    }
+  }
+  return { left: config.delimiters.left, right: config.delimiters.right };
 }
 
 export function parseCliArgs(argv: string[]): { configPath?: string; help: boolean; version: boolean } {

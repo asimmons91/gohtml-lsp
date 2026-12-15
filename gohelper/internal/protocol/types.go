@@ -2,19 +2,27 @@
 
 package protocol
 
-const Version = "0.2.0"
+const Version = "0.3.0"
 
 const (
-	MethodInitialize     = "initialize"
-	MethodConfigure      = "configure"
-	MethodParseTemplate  = "parseTemplate"
-	MethodCompleteAction = "completeAction"
-	MethodHover          = "hover"
-	MethodDefinition     = "definition"
-	MethodDiagnostics    = "diagnostics"
-	MethodFormat         = "format"
-	MethodProjectStatus  = "projectStatus"
-	MethodShutdown       = "shutdown"
+	MethodInitialize      = "initialize"
+	MethodConfigure       = "configure"
+	MethodParseTemplate   = "parseTemplate"
+	MethodCompleteAction  = "completeAction"
+	MethodHover           = "hover"
+	MethodDefinition      = "definition"
+	MethodSignatureHelp   = "signatureHelp"
+	MethodReferences      = "references"
+	MethodPrepareRename   = "prepareRename"
+	MethodRename          = "rename"
+	MethodDocumentSymbols = "documentSymbols"
+	MethodFoldingRanges   = "foldingRanges"
+	MethodDocumentLinks   = "documentLinks"
+	MethodCodeActions     = "codeActions"
+	MethodDiagnostics     = "diagnostics"
+	MethodFormat          = "format"
+	MethodProjectStatus   = "projectStatus"
+	MethodShutdown        = "shutdown"
 )
 
 const NotificationProjectIndexed = "project/indexed"
@@ -67,9 +75,15 @@ type CompletionResult struct {
 	Indexing    bool             `json:"indexing,omitempty"`
 }
 
+type Delimiters struct {
+	Left  string `json:"left"`
+	Right string `json:"right"`
+}
+
 type ParseTemplateParams struct {
-	Uri  string `json:"uri"`
-	Text string `json:"text"`
+	Uri        string      `json:"uri"`
+	Text       string      `json:"text"`
+	Delimiters *Delimiters `json:"delimiters,omitempty"`
 }
 
 type ParseTemplateResult struct {
@@ -126,9 +140,10 @@ type FormatOptions struct {
 }
 
 type FormatParams struct {
-	Uri     string        `json:"uri"`
-	Text    string        `json:"text"`
-	Options FormatOptions `json:"options"`
+	Uri        string        `json:"uri"`
+	Text       string        `json:"text"`
+	Options    FormatOptions `json:"options"`
+	Delimiters *Delimiters   `json:"delimiters,omitempty"`
 }
 
 type FormatResult struct {
@@ -138,18 +153,30 @@ type FormatResult struct {
 }
 
 type TemplateSetOverride struct {
-	Files    []string `json:"files"`
-	DataType string   `json:"dataType,omitempty"`
+	Files      []string    `json:"files"`
+	DataType   string      `json:"dataType,omitempty"`
+	Delimiters *Delimiters `json:"delimiters,omitempty"`
+}
+
+type AdapterSettings struct {
+	Disabled      bool     `json:"disabled,omitempty"`
+	TemplateRoots []string `json:"templateRoots,omitempty"`
+	LayoutDirs    []string `json:"layoutDirs,omitempty"`
+	PartialDirs   []string `json:"partialDirs,omitempty"`
+	DataType      string   `json:"dataType,omitempty"`
 }
 
 type ProjectSettings struct {
-	TemplateExtensions          []string              `json:"templateExtensions"`
-	TemplateRoots               []string              `json:"templateRoots"`
-	Exclude                     []string              `json:"exclude"`
-	TemplateSets                []TemplateSetOverride `json:"templateSets"`
-	DataTypes                   map[string]string     `json:"dataTypes"`
-	GoBuildTags                 []string              `json:"goBuildTags"`
-	UndefinedDiagnosticSeverity string                `json:"undefinedDiagnosticSeverity,omitempty"`
+	TemplateExtensions          []string                   `json:"templateExtensions"`
+	TemplateRoots               []string                   `json:"templateRoots"`
+	Exclude                     []string                   `json:"exclude"`
+	TemplateSets                []TemplateSetOverride      `json:"templateSets"`
+	DataTypes                   map[string]string          `json:"dataTypes"`
+	GoBuildTags                 []string                   `json:"goBuildTags"`
+	UndefinedDiagnosticSeverity string                     `json:"undefinedDiagnosticSeverity,omitempty"`
+	EscapingDiagnosticSeverity  string                     `json:"escapingDiagnosticSeverity,omitempty"`
+	Delimiters                  *Delimiters                `json:"delimiters,omitempty"`
+	Adapters                    map[string]AdapterSettings `json:"adapters,omitempty"`
 }
 
 type ConfigureParams struct {
@@ -166,11 +193,12 @@ type ProjectStatusParams struct {
 }
 
 type ProjectStatusResult struct {
-	State             string `json:"state"`
-	RootUri           string `json:"rootUri"`
-	CandidatePackages int    `json:"candidatePackages"`
-	IndexedPackages   int    `json:"indexedPackages"`
-	Error             string `json:"error,omitempty"`
+	State             string            `json:"state"`
+	RootUri           string            `json:"rootUri"`
+	CandidatePackages int               `json:"candidatePackages"`
+	IndexedPackages   int               `json:"indexedPackages"`
+	Error             string            `json:"error,omitempty"`
+	AdapterStatus     map[string]string `json:"adapterStatus,omitempty"`
 }
 
 type ProjectIndexedNotification struct {
@@ -181,13 +209,166 @@ type ProjectIndexedNotification struct {
 	Error             string `json:"error,omitempty"`
 }
 
+type SignatureParameter struct {
+	Label string `json:"label"`
+}
+
+type SignatureInfo struct {
+	Label         string               `json:"label"`
+	Documentation string               `json:"documentation,omitempty"`
+	Parameters    []SignatureParameter `json:"parameters"`
+}
+
+type SignatureHelpParams struct {
+	Uri      string   `json:"uri"`
+	Text     string   `json:"text"`
+	Position Position `json:"position"`
+}
+
+type SignatureHelpResult struct {
+	Status          string          `json:"status"`
+	Reason          string          `json:"reason,omitempty"`
+	Signatures      []SignatureInfo `json:"signatures"`
+	ActiveSignature int             `json:"activeSignature"`
+	ActiveParameter int             `json:"activeParameter"`
+	Indexing        bool            `json:"indexing,omitempty"`
+}
+
+type ReferencesParams struct {
+	Uri                string   `json:"uri"`
+	Text               string   `json:"text"`
+	Position           Position `json:"position"`
+	IncludeDeclaration bool     `json:"includeDeclaration"`
+}
+
+type ReferencesResult struct {
+	Status    string     `json:"status"`
+	Reason    string     `json:"reason,omitempty"`
+	Locations []Location `json:"locations"`
+	Indexing  bool       `json:"indexing,omitempty"`
+}
+
+type PrepareRenameParams struct {
+	Uri      string   `json:"uri"`
+	Text     string   `json:"text"`
+	Position Position `json:"position"`
+}
+
+type PrepareRenameResult struct {
+	Status      string `json:"status"`
+	Reason      string `json:"reason,omitempty"`
+	Range       *Range `json:"range,omitempty"`
+	Placeholder string `json:"placeholder,omitempty"`
+	Indexing    bool   `json:"indexing,omitempty"`
+}
+
+type RenameEdit struct {
+	Uri     string `json:"uri"`
+	Range   Range  `json:"range"`
+	NewText string `json:"newText"`
+}
+
+type RenameParams struct {
+	Uri      string   `json:"uri"`
+	Text     string   `json:"text"`
+	Position Position `json:"position"`
+	NewName  string   `json:"newName"`
+}
+
+type RenameResult struct {
+	Status   string       `json:"status"`
+	Reason   string       `json:"reason,omitempty"`
+	Edits    []RenameEdit `json:"edits"`
+	Indexing bool         `json:"indexing,omitempty"`
+}
+
+type DocumentSymbolsParams struct {
+	Uri  string `json:"uri"`
+	Text string `json:"text"`
+}
+
+type SymbolInfo struct {
+	Name           string `json:"name"`
+	Kind           int    `json:"kind"`
+	Detail         string `json:"detail,omitempty"`
+	Range          Range  `json:"range"`
+	SelectionRange Range  `json:"selectionRange"`
+	ContainerName  string `json:"containerName,omitempty"`
+}
+
+type DocumentSymbolsResult struct {
+	Status   string       `json:"status"`
+	Reason   string       `json:"reason,omitempty"`
+	Symbols  []SymbolInfo `json:"symbols"`
+	Indexing bool         `json:"indexing,omitempty"`
+}
+
+type FoldingRangeParams struct {
+	Uri  string `json:"uri"`
+	Text string `json:"text"`
+}
+
+type FoldingRangeInfo struct {
+	StartLine      int    `json:"startLine"`
+	StartCharacter int    `json:"startCharacter,omitempty"`
+	EndLine        int    `json:"endLine"`
+	EndCharacter   int    `json:"endCharacter,omitempty"`
+	Kind           string `json:"kind,omitempty"`
+}
+
+type FoldingRangesResult struct {
+	Status   string             `json:"status"`
+	Reason   string             `json:"reason,omitempty"`
+	Ranges   []FoldingRangeInfo `json:"ranges"`
+	Indexing bool               `json:"indexing,omitempty"`
+}
+
+type DocumentLinksParams struct {
+	Uri  string `json:"uri"`
+	Text string `json:"text"`
+}
+
+type DocumentLinkInfo struct {
+	Range   Range  `json:"range"`
+	Target  string `json:"target,omitempty"`
+	Tooltip string `json:"tooltip,omitempty"`
+}
+
+type DocumentLinksResult struct {
+	Status   string             `json:"status"`
+	Reason   string             `json:"reason,omitempty"`
+	Links    []DocumentLinkInfo `json:"links"`
+	Indexing bool               `json:"indexing,omitempty"`
+}
+
+type CodeActionParams struct {
+	Uri   string   `json:"uri"`
+	Text  string   `json:"text"`
+	Start Position `json:"start"`
+	End   Position `json:"end"`
+}
+
+type CodeActionInfo struct {
+	Title string       `json:"title"`
+	Kind  string       `json:"kind,omitempty"`
+	Edits []RenameEdit `json:"edits"`
+}
+
+type CodeActionResult struct {
+	Status   string           `json:"status"`
+	Reason   string           `json:"reason,omitempty"`
+	Actions  []CodeActionInfo `json:"actions"`
+	Indexing bool             `json:"indexing,omitempty"`
+}
+
 type InitializeParams struct {
 	ProtocolVersion string `json:"protocolVersion"`
 	RootUri         string `json:"rootUri,omitempty"`
 }
 
 type InitializeResult struct {
-	ProtocolVersion string          `json:"protocolVersion"`
-	HelperVersion   string          `json:"helperVersion"`
-	Capabilities    map[string]bool `json:"capabilities"`
+	ProtocolVersion   string          `json:"protocolVersion"`
+	HelperVersion     string          `json:"helperVersion"`
+	Capabilities      map[string]bool `json:"capabilities"`
+	EscapeForkVersion string          `json:"escapeForkVersion,omitempty"`
 }

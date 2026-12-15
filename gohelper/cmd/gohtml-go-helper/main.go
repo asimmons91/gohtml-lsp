@@ -14,9 +14,10 @@ import (
 
 	"gohtml-lsp/gohelper/internal/engine"
 	"gohtml-lsp/gohelper/internal/protocol"
+	"gohtml-lsp/gohelper/internal/scan"
 )
 
-const helperVersion = "phase1"
+const helperVersion = "phase2"
 
 type request struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -141,11 +142,15 @@ func (s *server) dispatch(req *request) (any, *rpcError) {
 			return nil, &rpcError{Code: -32602, Message: fmt.Sprintf("unsupported protocolVersion %q; helper speaks %s", params.ProtocolVersion, protocol.Version)}
 		}
 		return protocol.InitializeResult{
-			ProtocolVersion: protocol.Version,
-			HelperVersion:   helperVersion,
+			ProtocolVersion:   protocol.Version,
+			HelperVersion:     helperVersion,
+			EscapeForkVersion: "go1.25-1.27",
 			Capabilities: map[string]bool{
 				"parseTemplate": true, "completeAction": true, "hover": true, "definition": true,
-				"diagnostics": true, "format": true, "projectStatus": true, "configure": true,
+				"signatureHelp": true, "references": true, "prepareRename": true, "rename": true,
+				"documentSymbols": true, "foldingRanges": true, "documentLinks": true,
+				"codeActions": true, "diagnostics": true, "format": true,
+				"projectStatus": true, "configure": true,
 			},
 		}, nil
 	case protocol.MethodConfigure:
@@ -159,7 +164,11 @@ func (s *server) dispatch(req *request) (any, *rpcError) {
 		if err := json.Unmarshal(req.Params, &params); err != nil {
 			return nil, invalidParams(err)
 		}
-		return engine.ParseTemplate(params.Text), nil
+		delims := scan.DefaultDelimiters()
+		if params.Delimiters != nil {
+			delims = scan.Delimiters{Left: params.Delimiters.Left, Right: params.Delimiters.Right}.Normalize()
+		}
+		return engine.ParseTemplateWithDelims(params.Text, delims), nil
 	case protocol.MethodCompleteAction:
 		var params protocol.CompleteActionParams
 		if err := json.Unmarshal(req.Params, &params); err != nil {
@@ -178,6 +187,54 @@ func (s *server) dispatch(req *request) (any, *rpcError) {
 			return nil, invalidParams(err)
 		}
 		return s.manager.Definition(params.Uri, params.Text, params.Position), nil
+	case protocol.MethodSignatureHelp:
+		var params protocol.SignatureHelpParams
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return nil, invalidParams(err)
+		}
+		return s.manager.SignatureHelp(params.Uri, params.Text, params.Position), nil
+	case protocol.MethodReferences:
+		var params protocol.ReferencesParams
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return nil, invalidParams(err)
+		}
+		return s.manager.References(params.Uri, params.Text, params.Position, params.IncludeDeclaration), nil
+	case protocol.MethodPrepareRename:
+		var params protocol.PrepareRenameParams
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return nil, invalidParams(err)
+		}
+		return s.manager.PrepareRename(params.Uri, params.Text, params.Position), nil
+	case protocol.MethodRename:
+		var params protocol.RenameParams
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return nil, invalidParams(err)
+		}
+		return s.manager.Rename(params.Uri, params.Text, params.Position, params.NewName), nil
+	case protocol.MethodDocumentSymbols:
+		var params protocol.DocumentSymbolsParams
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return nil, invalidParams(err)
+		}
+		return s.manager.DocumentSymbols(params.Uri, params.Text), nil
+	case protocol.MethodFoldingRanges:
+		var params protocol.FoldingRangeParams
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return nil, invalidParams(err)
+		}
+		return s.manager.FoldingRanges(params.Uri, params.Text), nil
+	case protocol.MethodDocumentLinks:
+		var params protocol.DocumentLinksParams
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return nil, invalidParams(err)
+		}
+		return s.manager.DocumentLinks(params.Uri, params.Text), nil
+	case protocol.MethodCodeActions:
+		var params protocol.CodeActionParams
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return nil, invalidParams(err)
+		}
+		return s.manager.CodeActions(params.Uri, params.Text, params.Start, params.End), nil
 	case protocol.MethodDiagnostics:
 		var params protocol.DiagnosticsParams
 		if err := json.Unmarshal(req.Params, &params); err != nil {
@@ -189,7 +246,7 @@ func (s *server) dispatch(req *request) (any, *rpcError) {
 		if err := json.Unmarshal(req.Params, &params); err != nil {
 			return nil, invalidParams(err)
 		}
-		return engine.FormatTemplate(params.Text, params.Options), nil
+		return s.manager.Format(params.Uri, params.Text, params.Options, params.Delimiters), nil
 	case protocol.MethodProjectStatus:
 		var params protocol.ProjectStatusParams
 		if err := json.Unmarshal(req.Params, &params); err != nil {

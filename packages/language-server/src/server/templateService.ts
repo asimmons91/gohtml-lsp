@@ -1,18 +1,25 @@
+import fs from 'node:fs';
 import type {
+  CodeAction,
   CompletionItem,
   CompletionList,
   Diagnostic,
+  DocumentLink,
+  DocumentSymbol,
+  FoldingRange,
   Hover,
   LanguageServicePlugin,
+  Location,
   LocationLink,
   Range,
   TextEdit,
+  WorkspaceEdit,
 } from '@volar/language-service';
 import { URI } from 'vscode-uri';
 import type { HelperClient } from '../helper/client';
-import { configAllowsExtension, type ConfigManager } from '../config';
-import { findActionAt, scanTemplateActions } from '../template/scanner';
-import { actionsPreserved } from '../template/sourceMap';
+import { configAllowsExtension, delimitersForFile, type ConfigManager } from '../config';
+import { findActionAt, scanTemplateActions, type TemplateDelimiters } from '../template/scanner';
+import { actionsPreserved, validateActionContentEdit } from '../template/sourceMap';
 import { formatEmbeddedWithPrettier } from '../format/prettier';
 import { TEMPLATE_LANGUAGE_ID } from './languagePlugin';
 
@@ -22,6 +29,7 @@ const COMPLETION_KIND: Record<string, CompletionItem['kind']> = {
   function: 3 as CompletionItem['kind'],
   variable: 6 as CompletionItem['kind'],
   keyword: 14 as CompletionItem['kind'],
+  template: 12 as CompletionItem['kind'],
 };
 
 function sourceUriOf(context: Parameters<LanguageServicePlugin['create']>[0], documentUri: string): string {
@@ -29,8 +37,8 @@ function sourceUriOf(context: Parameters<LanguageServicePlugin['create']>[0], do
   return (decoded ? decoded[0] : URI.parse(documentUri)).toString();
 }
 
-function localSyntaxDiagnostics(text: string): Diagnostic[] {
-  const actions = scanTemplateActions(text);
+function localSyntaxDiagnostics(text: string, delimiters: TemplateDelimiters): Diagnostic[] {
+  const actions = scanTemplateActions(text, delimiters);
   const diags: Diagnostic[] = [];
   const posAt = (offset: number) => {
     const lines = text.slice(0, offset).split('\n');
@@ -47,7 +55,7 @@ function localSyntaxDiagnostics(text: string): Diagnostic[] {
       });
     } else if (action.kind === 'empty') {
       diags.push({
-        range: { start: posAt(action.start), end: posAt(action.end) },
+        range: { start: posAt(action.start), end: posAt(action.start + 2) },
         severity: 1,
         code: 'template/parse',
         source: 'gohtml-template',
@@ -58,14 +66,32 @@ function localSyntaxDiagnostics(text: string): Diagnostic[] {
   return diags;
 }
 
+function toWorkspaceEdit(edits: Array<{ uri: string; range: Range; newText: string }>): WorkspaceEdit {
+  const changes: Record<string, TextEdit[]> = {};
+  for (const edit of edits) {
+    (changes[edit.uri] ??= []).push({ range: edit.range, newText: edit.newText });
+  }
+  return { changes };
+}
+
 /**
  * Volar language-service plugin that owns Go template actions: completions,
- * hover, definitions, diagnostics, and whole-document formatting are delegated
+ * hover, signature help, definitions, references, rename, symbols, folding,
+ * links, code actions, diagnostics, and whole-document formatting are delegated
  * to the native Go helper. Embedded HTML/CSS/TS services handle everything
  * outside actions.
  */
 export function createTemplateServicePlugin(helper: HelperClient, configManager: ConfigManager): LanguageServicePlugin {
   const projectRoot = configManager.rootPath;
+  const delimitersFor = (context: Parameters<LanguageServicePlugin['create']>[0], documentUri: string): TemplateDelimiters => {
+    try {
+      const sourceUri = sourceUriOf(context, documentUri);
+      const filePath = URI.parse(sourceUri).fsPath;
+      return delimitersForFile(configManager.config, filePath, projectRoot);
+    } catch {
+      return delimitersForFile(configManager.config, '', projectRoot);
+    }
+  };
   const documentAllowed = (context: Parameters<LanguageServicePlugin['create']>[0], documentUri: string): boolean => {
     const sourceUri = sourceUriOf(context, documentUri);
     try {
@@ -75,14 +101,53 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
       return true;
     }
   };
+  const readFileText = (uri: string): string | undefined => {
+    try {
+      const parsed = URI.parse(uri);
+      if (parsed.scheme !== 'file') return undefined;
+      return fs.readFileSync(parsed.fsPath, 'utf8');
+    } catch {
+      return undefined;
+    }
+  };
+  const validateTemplateEdits = (
+    sourceUri: string,
+    edits: Array<{ uri: string; range: Range; newText: string }>,
+    currentText: string,
+  ): boolean => {
+    for (const edit of edits) {
+      if (edit.uri !== sourceUri) {
+        // Never modify Go source files from template rename/code actions.
+        if (edit.uri.endsWith('.go')) return false;
+        continue;
+      }
+      const text = currentText;
+      const delims = delimitersForFile(configManager.config, URI.parse(sourceUri).fsPath, projectRoot);
+      const actions = scanTemplateActions(text, delims);
+      const start = offsetOf(text, edit.range.start);
+      const end = offsetOf(text, edit.range.end);
+      if (!validateActionContentEdit(text, { start, end }, actions, delims)) return false;
+    }
+    return true;
+  };
+
   return {
     name: 'gohtml-template',
     capabilities: {
       completionProvider: {
-        triggerCharacters: ['.', '{', ' ', '|', '(', '"', "'"],
+        triggerCharacters: ['.', '{', ' ', '|', '(', '"', "'", '$'],
       },
       hoverProvider: true,
       definitionProvider: true,
+      signatureHelpProvider: {
+        triggerCharacters: [' ', ',', '(', '"', "'"],
+      },
+      referencesProvider: true,
+      renameProvider: { prepareProvider: true },
+      documentSymbolProvider: true,
+      foldingRangeProvider: true,
+      documentLinkProvider: { resolveProvider: false },
+      codeActionProvider: { codeActionKinds: ['quickfix'] },
       diagnosticProvider: {
         // Template semantic diagnostics depend on the project index, which can
         // become ready after the document version was last checked. Marking
@@ -100,10 +165,9 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
           if (!documentAllowed(context, document.uri)) return undefined;
           if (token.isCancellationRequested) return undefined;
           const text = document.getText();
+          const delims = delimitersFor(context, document.uri);
           const offset = document.offsetAt(position);
-          // Only actions are owned by the helper; outside actions return
-          // undefined so HTML/CSS/TypeScript services can answer.
-          if (!findActionAt(scanTemplateActions(text), offset)) return undefined;
+          if (!findActionAt(scanTemplateActions(text, delims), offset)) return undefined;
           try {
             const uri = sourceUriOf(context, document.uri);
             const result = await helper.completeAction({ uri, text, position });
@@ -131,8 +195,8 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
           if (!documentAllowed(context, document.uri)) return undefined;
           if (token.isCancellationRequested) return undefined;
           const text = document.getText();
-          const offset = document.offsetAt(position);
-          if (!findActionAt(scanTemplateActions(text), offset)) return undefined;
+          const delims = delimitersFor(context, document.uri);
+          if (!findActionAt(scanTemplateActions(text, delims), document.offsetAt(position))) return undefined;
           try {
             const uri = sourceUriOf(context, document.uri);
             const result = await helper.hover({ uri, text, position });
@@ -152,8 +216,8 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
           if (!documentAllowed(context, document.uri)) return undefined;
           if (token.isCancellationRequested) return undefined;
           const text = document.getText();
-          const offset = document.offsetAt(position);
-          if (!findActionAt(scanTemplateActions(text), offset)) return undefined;
+          const delims = delimitersFor(context, document.uri);
+          if (!findActionAt(scanTemplateActions(text, delims), document.offsetAt(position))) return undefined;
           try {
             const uri = sourceUriOf(context, document.uri);
             const result = await helper.definition({ uri, text, position });
@@ -169,48 +233,250 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
             return undefined;
           }
         },
+        async provideSignatureHelp(document, position, _signatureContext, token) {
+          if (document.languageId !== TEMPLATE_LANGUAGE_ID) return undefined;
+          if (!documentAllowed(context, document.uri)) return undefined;
+          if (token.isCancellationRequested) return undefined;
+          const text = document.getText();
+          const delims = delimitersFor(context, document.uri);
+          if (!findActionAt(scanTemplateActions(text, delims), document.offsetAt(position))) return undefined;
+          try {
+            const uri = sourceUriOf(context, document.uri);
+            const result = await helper.signatureHelp({ uri, text, position });
+            if (result.status !== 'ok' || !result.signatures.length) return undefined;
+            return {
+              signatures: result.signatures.map((sig) => ({
+                label: sig.label,
+                documentation: sig.documentation,
+                parameters: sig.parameters.map((p) => ({ label: p.label })),
+              })),
+              activeSignature: result.activeSignature,
+              activeParameter: result.activeParameter,
+            };
+          } catch (error) {
+            console.error(`[gohtml-template] signature help failed: ${String(error)}`);
+            return undefined;
+          }
+        },
+        async provideReferences(document, position, referenceContext, token) {
+          if (document.languageId !== TEMPLATE_LANGUAGE_ID) return undefined;
+          if (!documentAllowed(context, document.uri)) return undefined;
+          if (token.isCancellationRequested) return undefined;
+          const text = document.getText();
+          const delims = delimitersFor(context, document.uri);
+          if (!findActionAt(scanTemplateActions(text, delims), document.offsetAt(position))) return undefined;
+          try {
+            const uri = sourceUriOf(context, document.uri);
+            const result = await helper.references({
+              uri,
+              text,
+              position,
+              includeDeclaration: referenceContext.includeDeclaration,
+            });
+            return result.locations.map((loc) => ({ uri: loc.uri, range: loc.range }));
+          } catch (error) {
+            console.error(`[gohtml-template] references failed: ${String(error)}`);
+            return undefined;
+          }
+        },
+        async provideRenameRange(document, position, token) {
+          if (document.languageId !== TEMPLATE_LANGUAGE_ID) return undefined;
+          if (!documentAllowed(context, document.uri)) return undefined;
+          if (token.isCancellationRequested) return undefined;
+          const text = document.getText();
+          const delims = delimitersFor(context, document.uri);
+          if (!findActionAt(scanTemplateActions(text, delims), document.offsetAt(position))) return undefined;
+          try {
+            const uri = sourceUriOf(context, document.uri);
+            const result = await helper.prepareRename({ uri, text, position });
+            if (result.status !== 'ok' || !result.range) return undefined;
+            return result.placeholder !== undefined
+              ? { range: result.range, placeholder: result.placeholder }
+              : result.range;
+          } catch (error) {
+            console.error(`[gohtml-template] prepareRename failed: ${String(error)}`);
+            return undefined;
+          }
+        },
+        async provideRenameEdits(document, position, newName, token) {
+          if (document.languageId !== TEMPLATE_LANGUAGE_ID) return undefined;
+          if (!documentAllowed(context, document.uri)) return undefined;
+          if (token.isCancellationRequested) return undefined;
+          const text = document.getText();
+          const delims = delimitersFor(context, document.uri);
+          if (!findActionAt(scanTemplateActions(text, delims), document.offsetAt(position))) return undefined;
+          try {
+            const uri = sourceUriOf(context, document.uri);
+            const result = await helper.rename({ uri, text, position, newName });
+            if (result.status !== 'ok' || !result.edits.length) return undefined;
+            if (!validateTemplateEdits(uri, result.edits, text)) {
+              console.error('[gohtml-template] refusing unsafe rename edit crossing action delimiters or targeting Go files');
+              return undefined;
+            }
+            return toWorkspaceEdit(result.edits);
+          } catch (error) {
+            console.error(`[gohtml-template] rename failed: ${String(error)}`);
+            return undefined;
+          }
+        },
+        async provideDocumentSymbols(document, token) {
+          if (document.languageId !== TEMPLATE_LANGUAGE_ID) return undefined;
+          if (!documentAllowed(context, document.uri)) return undefined;
+          if (token.isCancellationRequested) return undefined;
+          try {
+            const uri = sourceUriOf(context, document.uri);
+            const result = await helper.documentSymbols({ uri, text: document.getText() });
+            if (result.status !== 'ok') return undefined;
+            return result.symbols.map((symbol) => ({
+              name: symbol.name,
+              detail: symbol.detail,
+              kind: symbol.kind as DocumentSymbol['kind'],
+              range: symbol.range,
+              selectionRange: symbol.selectionRange,
+              containerName: symbol.containerName,
+              children: [],
+            })) satisfies DocumentSymbol[];
+          } catch (error) {
+            console.error(`[gohtml-template] documentSymbols failed: ${String(error)}`);
+            return undefined;
+          }
+        },
+        async provideFoldingRanges(document, token) {
+          if (document.languageId !== TEMPLATE_LANGUAGE_ID) return undefined;
+          if (!documentAllowed(context, document.uri)) return undefined;
+          if (token.isCancellationRequested) return undefined;
+          try {
+            const uri = sourceUriOf(context, document.uri);
+            const result = await helper.foldingRanges({ uri, text: document.getText() });
+            if (result.status !== 'ok') return undefined;
+            return result.ranges.map((range) => ({
+              startLine: range.startLine,
+              endLine: range.endLine,
+              kind: range.kind,
+            })) as FoldingRange[];
+          } catch (error) {
+            console.error(`[gohtml-template] foldingRanges failed: ${String(error)}`);
+            return undefined;
+          }
+        },
+        async provideDocumentLinks(document, token) {
+          if (document.languageId !== TEMPLATE_LANGUAGE_ID) return undefined;
+          if (!documentAllowed(context, document.uri)) return undefined;
+          if (token.isCancellationRequested) return undefined;
+          try {
+            const uri = sourceUriOf(context, document.uri);
+            const result = await helper.documentLinks({ uri, text: document.getText() });
+            if (result.status !== 'ok') return undefined;
+            return result.links.map((link) => ({
+              range: link.range,
+              target: link.target,
+              tooltip: link.tooltip,
+            })) satisfies DocumentLink[];
+          } catch (error) {
+            console.error(`[gohtml-template] documentLinks failed: ${String(error)}`);
+            return undefined;
+          }
+        },
+        async provideCodeActions(document, range, _codeActionContext, token) {
+          if (document.languageId !== TEMPLATE_LANGUAGE_ID) return undefined;
+          if (!documentAllowed(context, document.uri)) return undefined;
+          if (token.isCancellationRequested) return undefined;
+          try {
+            const uri = sourceUriOf(context, document.uri);
+            const text = document.getText();
+            const result = await helper.codeActions({ uri, text, start: range.start, end: range.end });
+            if (result.status !== 'ok' || !result.actions.length) return undefined;
+            const actions: CodeAction[] = [];
+            for (const action of result.actions) {
+              if (action.edits.some((edit) => edit.uri === uri) && !validateTemplateEdits(uri, action.edits, text)) {
+                console.error('[gohtml-template] refusing unsafe code action edit');
+                continue;
+              }
+              actions.push({
+                title: action.title,
+                kind: action.kind,
+                edit: toWorkspaceEdit(action.edits),
+              });
+            }
+            return actions;
+          } catch (error) {
+            console.error(`[gohtml-template] codeActions failed: ${String(error)}`);
+            return undefined;
+          }
+        },
         async provideDiagnostics(document, token) {
           if (document.languageId !== TEMPLATE_LANGUAGE_ID) return undefined;
           if (!documentAllowed(context, document.uri)) return undefined;
           if (token.isCancellationRequested) return undefined;
           const text = document.getText();
+          const delims = delimitersFor(context, document.uri);
           try {
             const uri = sourceUriOf(context, document.uri);
             const result = await helper.diagnostics({ uri, text });
-            return result.diagnostics.map((d) => ({
+            const diagnostics: Diagnostic[] = result.diagnostics.map((d) => ({
               range: d.range,
               severity: d.severity as Diagnostic['severity'],
               code: d.code,
               source: 'gohtml-template',
               message: d.message,
-            })) satisfies Diagnostic[];
+            }));
+            const configIssues = configManager.issues.filter((issue) => /delimiter/i.test(issue.message));
+            for (const issue of configIssues) {
+              const code = 'gohtml/config/delimiters';
+              if (diagnostics.some((d) => d.code === code && d.message === issue.message)) continue;
+              diagnostics.push({
+                range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+                severity: issue.level === 'error' ? 1 : 2,
+                code,
+                source: 'gohtml-config',
+                message: issue.message,
+              });
+            }
+            const seen = new Set<string>();
+            return diagnostics.filter((d) => {
+              const key = `${d.range.start.line}:${d.range.start.character}-${d.range.end.line}:${d.range.end.character}:${String(d.code)}:${d.message}`;
+              if (seen.has(key)) return false;
+              seen.add(key);
+              return true;
+            });
           } catch (error) {
             console.error(`[gohtml-template] diagnostics failed, using local syntax only: ${String(error)}`);
-            return localSyntaxDiagnostics(text);
+            const configDiags: Diagnostic[] = configManager.issues
+              .filter((issue) => /delimiter/i.test(issue.message))
+              .map((issue) => ({
+                range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+                severity: issue.level === 'error' ? 1 : 2,
+                code: 'gohtml/config/delimiters',
+                source: 'gohtml-config',
+                message: issue.message,
+              }));
+            return [...localSyntaxDiagnostics(text, delims), ...configDiags];
           }
         },
-        async provideDocumentFormattingEdits(document, range, options, _embeddedContext, token) {
+        async provideDocumentFormattingEdits(document, _range, options, _embeddedContext, token) {
           if (document.languageId !== TEMPLATE_LANGUAGE_ID) return undefined;
           if (!documentAllowed(context, document.uri)) return undefined;
           if (token.isCancellationRequested) return undefined;
           const config = configManager.config;
           if (!config.format.enabled) return undefined;
           const original = document.getText();
+          const delims = delimitersFor(context, document.uri);
           try {
             const uri = sourceUriOf(context, document.uri);
             const result = await helper.format({
               uri,
               text: original,
               options: { tabWidth: config.format.tabWidth, useTabs: config.format.useTabs },
+              delimiters: delims,
             });
             if (result.reason === 'parse-error') return undefined;
             if (!result.changed && !config.format.prettier) return undefined;
             let formatted = result.text;
             if (config.format.prettier) {
-              formatted = await formatEmbeddedWithPrettier(formatted, config, projectRoot);
+              formatted = await formatEmbeddedWithPrettier(formatted, config, projectRoot, undefined, delims);
             }
             if (formatted === original) return undefined;
-            if (!actionsPreserved(original, formatted)) {
+            if (!actionsPreserved(original, formatted, delims)) {
               console.error('[gohtml-template] formatter output changed template action bytes; refusing edit');
               return undefined;
             }
@@ -227,4 +493,14 @@ export function createTemplateServicePlugin(helper: HelperClient, configManager:
       };
     },
   };
+}
+
+function offsetOf(text: string, position: { line: number; character: number }): number {
+  let line = 0;
+  let offset = 0;
+  while (line < position.line && offset < text.length) {
+    if (text[offset] === '\n') line++;
+    offset++;
+  }
+  return Math.min(text.length, offset + position.character);
 }

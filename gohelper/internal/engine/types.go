@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -27,6 +28,10 @@ type WorkspaceConfig struct {
 	DataTypes                   map[string]string
 	GoBuildTags                 []string
 	UndefinedDiagnosticSeverity string
+	EscapingDiagnosticSeverity  string
+	Delimiters                  scan.Delimiters
+	DelimitersExplicit          bool
+	Adapters                    map[string]protocol.AdapterSettings
 }
 
 func configFromSettings(settings protocol.ProjectSettings) WorkspaceConfig {
@@ -42,6 +47,16 @@ func configFromSettings(settings protocol.ProjectSettings) WorkspaceConfig {
 		DataTypes:                   map[string]string{},
 		GoBuildTags:                 append([]string(nil), settings.GoBuildTags...),
 		UndefinedDiagnosticSeverity: sev,
+		EscapingDiagnosticSeverity:  escapeSeverity(settings.EscapingDiagnosticSeverity),
+		Delimiters:                  scan.DefaultDelimiters(),
+		Adapters:                    map[string]protocol.AdapterSettings{},
+	}
+	if settings.Delimiters != nil && settings.Delimiters.Left != "" && settings.Delimiters.Right != "" && settings.Delimiters.Left != settings.Delimiters.Right {
+		cfg.Delimiters = scan.Delimiters{Left: settings.Delimiters.Left, Right: settings.Delimiters.Right}
+		cfg.DelimitersExplicit = true
+	}
+	for name, adapter := range settings.Adapters {
+		cfg.Adapters[name] = adapter
 	}
 	for k, v := range settings.DataTypes {
 		cfg.DataTypes[k] = v
@@ -53,6 +68,15 @@ func configFromSettings(settings protocol.ProjectSettings) WorkspaceConfig {
 		cfg.TemplateRoots = []string{"."}
 	}
 	return cfg
+}
+
+func escapeSeverity(value string) string {
+	switch value {
+	case "error", "off":
+		return value
+	default:
+		return "warning"
+	}
 }
 
 type FuncInfo struct {
@@ -79,6 +103,9 @@ type Site struct {
 	FuncMapComplete bool
 	Complete        bool
 	FromConfig      bool
+	TargetTemplate  string
+	Delimiters      scan.Delimiters
+	Adapter         string
 }
 
 type TemplateDefinition struct {
@@ -142,6 +169,9 @@ type TemplateSet struct {
 	Funcs           map[string]*FuncInfo
 	Graph           *TemplateGraph
 	Sites           []*Site
+	Delimiters      scan.Delimiters
+	Adapter         string
+	FromConfig      bool
 }
 
 type TemplateGraph struct {
@@ -162,6 +192,7 @@ type Index struct {
 	SetsByFile      map[string][]*TemplateSet
 	TypeCandidates  []*types.Package
 	SetByIdentifier map[string]*TemplateSet
+	AdapterStatus   map[string]string
 	sites           []*Site
 }
 
@@ -182,7 +213,11 @@ func fileURI(filename string) string {
 	if err != nil {
 		abs = filename
 	}
-	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}).String()
+	p := filepath.ToSlash(abs)
+	if runtime.GOOS == "windows" && len(p) >= 2 && p[1] == ':' && p[0] != '/' {
+		p = "/" + p
+	}
+	return (&url.URL{Scheme: "file", Path: p}).String()
 }
 
 func filePathFromURI(uri string) (string, error) {
@@ -194,6 +229,9 @@ func filePathFromURI(uri string) (string, error) {
 		p := u.Path
 		if u.Host != "" && u.Host != "localhost" {
 			p = "/" + u.Host + p
+		}
+		if runtime.GOOS == "windows" && len(p) >= 3 && p[0] == '/' && p[2] == ':' {
+			p = p[1:]
 		}
 		return filepath.Clean(filepath.FromSlash(p)), nil
 	}

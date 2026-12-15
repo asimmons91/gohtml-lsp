@@ -107,7 +107,7 @@ test('config precedence and deep merge', () => {
   });
   assert.deepEqual(resolved.config.templateExtensions, ['.gotmpl']);
   assert.deepEqual(resolved.config.format, { enabled: false, prettier: true, tabWidth: 4, useTabs: true });
-  assert.deepEqual(resolved.config.diagnostics, { undefined: 'error' });
+  assert.deepEqual(resolved.config.diagnostics, { undefined: 'error', escaping: 'warning' });
   // initOptions may be undefined / non-object without crashing.
   const fallback = resolveConfig({ workspaceSettings: null, initOptions: undefined });
   assert.deepEqual(fallback.config, DEFAULT_CONFIG);
@@ -171,3 +171,58 @@ test('CLI parsing understands stdio, config, help, and version flags', () => {
 // Compile-time guard that the public type stays usable.
 const _config: GohtmlConfig = DEFAULT_CONFIG;
 void _config;
+
+test('Phase 2 delimiters and adapter config validation and precedence', () => {
+  const valid = parseConfigObject(
+    {
+      delimiters: { left: '[[', right: ']]' },
+      adapters: {
+        gin: { templateRoots: ['templates'], dataType: 'main.PageData', disabled: true },
+        hugo: { layoutDirs: ['layouts'], unknown: true },
+      },
+      templateSets: [{ files: ['a.html'], delimiters: { left: '<<', right: '>>' } }],
+      diagnostics: { undefined: 'warning', escaping: 'error' },
+    },
+    'phase2',
+  );
+  assert.deepEqual(valid.config.delimiters, { left: '[[', right: ']]' });
+  assert.deepEqual(valid.config.adapters?.gin, {
+    disabled: true,
+    templateRoots: ['templates'],
+    dataType: 'main.PageData',
+  });
+  assert.deepEqual(valid.config.templateSets?.[0].delimiters, { left: '<<', right: '>>' });
+  assert.equal(valid.config.diagnostics?.escaping, 'error');
+  assert.ok(valid.issues.some((i) => i.level === 'warning' && i.message.includes('hugo: unknown field "unknown"')));
+
+  const invalid = parseConfigObject(
+    {
+      delimiters: { left: '[[', right: '[[' },
+      adapters: { nope: {} },
+      templateSets: [{ files: ['a.html'], delimiters: { left: '', right: '}}' } }],
+      diagnostics: { escaping: 'panic' },
+    },
+    'bad',
+  );
+  assert.equal(invalid.config.delimiters, undefined);
+  assert.ok(invalid.issues.some((i) => i.level === 'error' && i.message.includes('delimiters')));
+  assert.ok(invalid.issues.some((i) => i.level === 'warning' && i.message.includes('unknown adapter "nope"')));
+  assert.ok(invalid.issues.some((i) => i.level === 'error' && i.message.includes('templateSets[0].delimiters')));
+  assert.ok(invalid.issues.some((i) => i.level === 'error' && i.message.includes('diagnostics.escaping')));
+  assert.equal(invalid.config.templateSets?.[0].delimiters, undefined);
+
+  const resolved = resolveConfig({
+    projectFile: {
+      config: { delimiters: { left: '[[', right: ']]' }, adapters: { gin: { templateRoots: ['templates'] } } },
+      issues: [],
+    },
+    initOptions: { delimiters: { left: '<<', right: '>>' } },
+    cli: { delimiters: { left: '((', right: '))' } },
+  });
+  assert.deepEqual(resolved.config.delimiters, { left: '((', right: '))' });
+  assert.deepEqual(resolved.config.adapters.gin.templateRoots, ['templates']);
+  const settings = toProjectSettings(resolved.config);
+  assert.deepEqual(settings.delimiters, { left: '((', right: '))' });
+  assert.equal(settings.adapters?.gin?.templateRoots?.[0], 'templates');
+  assert.equal(settings.escapingDiagnosticSeverity, 'warning');
+});

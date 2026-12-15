@@ -1,5 +1,5 @@
 {
-  "version": "0.2.0",
+  "version": "0.3.0",
   "types": {
     "Position": {
       "line": { "type": "int" },
@@ -42,9 +42,14 @@
       "replacement": { "type": "Range", "optional": true },
       "indexing": { "type": "bool", "optional": true }
     },
+    "Delimiters": {
+      "left": { "type": "string" },
+      "right": { "type": "string" }
+    },
     "ParseTemplateParams": {
       "uri": { "type": "string" },
-      "text": { "type": "string" }
+      "text": { "type": "string" },
+      "delimiters": { "type": "Delimiters", "optional": true }
     },
     "ParseTemplateResult": {
       "actions": { "type": "[]Action" },
@@ -93,7 +98,8 @@
     "FormatParams": {
       "uri": { "type": "string" },
       "text": { "type": "string" },
-      "options": { "type": "FormatOptions" }
+      "options": { "type": "FormatOptions" },
+      "delimiters": { "type": "Delimiters", "optional": true }
     },
     "FormatResult": {
       "text": { "type": "string" },
@@ -102,6 +108,14 @@
     },
     "TemplateSetOverride": {
       "files": { "type": "[]string" },
+      "dataType": { "type": "string", "optional": true },
+      "delimiters": { "type": "Delimiters", "optional": true }
+    },
+    "AdapterSettings": {
+      "disabled": { "type": "bool", "optional": true },
+      "templateRoots": { "type": "[]string", "optional": true },
+      "layoutDirs": { "type": "[]string", "optional": true },
+      "partialDirs": { "type": "[]string", "optional": true },
       "dataType": { "type": "string", "optional": true }
     },
     "ProjectSettings": {
@@ -111,7 +125,10 @@
       "templateSets": { "type": "[]TemplateSetOverride" },
       "dataTypes": { "type": "map[string]string" },
       "goBuildTags": { "type": "[]string" },
-      "undefinedDiagnosticSeverity": { "type": "string", "optional": true }
+      "undefinedDiagnosticSeverity": { "type": "string", "optional": true },
+      "escapingDiagnosticSeverity": { "type": "string", "optional": true },
+      "delimiters": { "type": "Delimiters", "optional": true },
+      "adapters": { "type": "map[string]AdapterSettings", "optional": true }
     },
     "ConfigureParams": {
       "rootUri": { "type": "string" },
@@ -128,7 +145,8 @@
       "rootUri": { "type": "string" },
       "candidatePackages": { "type": "int" },
       "indexedPackages": { "type": "int" },
-      "error": { "type": "string", "optional": true }
+      "error": { "type": "string", "optional": true },
+      "adapterStatus": { "type": "map[string]string", "optional": true }
     },
     "ProjectIndexedNotification": {
       "rootUri": { "type": "string" },
@@ -137,6 +155,135 @@
       "indexedPackages": { "type": "int" },
       "error": { "type": "string", "optional": true }
     },
+    "SignatureParameter": {
+      "label": { "type": "string" }
+    },
+    "SignatureInfo": {
+      "label": { "type": "string" },
+      "documentation": { "type": "string", "optional": true },
+      "parameters": { "type": "[]SignatureParameter" }
+    },
+    "SignatureHelpParams": {
+      "uri": { "type": "string" },
+      "text": { "type": "string" },
+      "position": { "type": "Position" }
+    },
+    "SignatureHelpResult": {
+      "status": { "type": "string" },
+      "reason": { "type": "string", "optional": true },
+      "signatures": { "type": "[]SignatureInfo" },
+      "activeSignature": { "type": "int" },
+      "activeParameter": { "type": "int" },
+      "indexing": { "type": "bool", "optional": true }
+    },
+    "ReferencesParams": {
+      "uri": { "type": "string" },
+      "text": { "type": "string" },
+      "position": { "type": "Position" },
+      "includeDeclaration": { "type": "bool" }
+    },
+    "ReferencesResult": {
+      "status": { "type": "string" },
+      "reason": { "type": "string", "optional": true },
+      "locations": { "type": "[]Location" },
+      "indexing": { "type": "bool", "optional": true }
+    },
+    "PrepareRenameParams": {
+      "uri": { "type": "string" },
+      "text": { "type": "string" },
+      "position": { "type": "Position" }
+    },
+    "PrepareRenameResult": {
+      "status": { "type": "string" },
+      "reason": { "type": "string", "optional": true },
+      "range": { "type": "Range", "optional": true },
+      "placeholder": { "type": "string", "optional": true },
+      "indexing": { "type": "bool", "optional": true }
+    },
+    "RenameEdit": {
+      "uri": { "type": "string" },
+      "range": { "type": "Range" },
+      "newText": { "type": "string" }
+    },
+    "RenameParams": {
+      "uri": { "type": "string" },
+      "text": { "type": "string" },
+      "position": { "type": "Position" },
+      "newName": { "type": "string" }
+    },
+    "RenameResult": {
+      "status": { "type": "string" },
+      "reason": { "type": "string", "optional": true },
+      "edits": { "type": "[]RenameEdit" },
+      "indexing": { "type": "bool", "optional": true }
+    },
+    "DocumentSymbolsParams": {
+      "uri": { "type": "string" },
+      "text": { "type": "string" }
+    },
+    "SymbolInfo": {
+      "name": { "type": "string" },
+      "kind": { "type": "int" },
+      "detail": { "type": "string", "optional": true },
+      "range": { "type": "Range" },
+      "selectionRange": { "type": "Range" },
+      "containerName": { "type": "string", "optional": true }
+    },
+    "DocumentSymbolsResult": {
+      "status": { "type": "string" },
+      "reason": { "type": "string", "optional": true },
+      "symbols": { "type": "[]SymbolInfo" },
+      "indexing": { "type": "bool", "optional": true }
+    },
+    "FoldingRangeParams": {
+      "uri": { "type": "string" },
+      "text": { "type": "string" }
+    },
+    "FoldingRangeInfo": {
+      "startLine": { "type": "int" },
+      "startCharacter": { "type": "int", "optional": true },
+      "endLine": { "type": "int" },
+      "endCharacter": { "type": "int", "optional": true },
+      "kind": { "type": "string", "optional": true }
+    },
+    "FoldingRangesResult": {
+      "status": { "type": "string" },
+      "reason": { "type": "string", "optional": true },
+      "ranges": { "type": "[]FoldingRangeInfo" },
+      "indexing": { "type": "bool", "optional": true }
+    },
+    "DocumentLinksParams": {
+      "uri": { "type": "string" },
+      "text": { "type": "string" }
+    },
+    "DocumentLinkInfo": {
+      "range": { "type": "Range" },
+      "target": { "type": "string", "optional": true },
+      "tooltip": { "type": "string", "optional": true }
+    },
+    "DocumentLinksResult": {
+      "status": { "type": "string" },
+      "reason": { "type": "string", "optional": true },
+      "links": { "type": "[]DocumentLinkInfo" },
+      "indexing": { "type": "bool", "optional": true }
+    },
+    "CodeActionParams": {
+      "uri": { "type": "string" },
+      "text": { "type": "string" },
+      "start": { "type": "Position" },
+      "end": { "type": "Position" }
+    },
+    "CodeActionInfo": {
+      "title": { "type": "string" },
+      "kind": { "type": "string", "optional": true },
+      "edits": { "type": "[]RenameEdit" }
+    },
+    "CodeActionResult": {
+      "status": { "type": "string" },
+      "reason": { "type": "string", "optional": true },
+      "actions": { "type": "[]CodeActionInfo" },
+      "indexing": { "type": "bool", "optional": true }
+    },
     "InitializeParams": {
       "protocolVersion": { "type": "string" },
       "rootUri": { "type": "string", "optional": true }
@@ -144,7 +291,8 @@
     "InitializeResult": {
       "protocolVersion": { "type": "string" },
       "helperVersion": { "type": "string" },
-      "capabilities": { "type": "map[string]bool" }
+      "capabilities": { "type": "map[string]bool" },
+      "escapeForkVersion": { "type": "string", "optional": true }
     }
   },
   "methods": {
@@ -154,6 +302,14 @@
     "completeAction": { "params": "CompleteActionParams", "result": "CompletionResult" },
     "hover": { "params": "HoverParams", "result": "HoverResult" },
     "definition": { "params": "DefinitionParams", "result": "DefinitionResult" },
+    "signatureHelp": { "params": "SignatureHelpParams", "result": "SignatureHelpResult" },
+    "references": { "params": "ReferencesParams", "result": "ReferencesResult" },
+    "prepareRename": { "params": "PrepareRenameParams", "result": "PrepareRenameResult" },
+    "rename": { "params": "RenameParams", "result": "RenameResult" },
+    "documentSymbols": { "params": "DocumentSymbolsParams", "result": "DocumentSymbolsResult" },
+    "foldingRanges": { "params": "FoldingRangeParams", "result": "FoldingRangesResult" },
+    "documentLinks": { "params": "DocumentLinksParams", "result": "DocumentLinksResult" },
+    "codeActions": { "params": "CodeActionParams", "result": "CodeActionResult" },
     "diagnostics": { "params": "DiagnosticsParams", "result": "DiagnosticsResult" },
     "format": { "params": "FormatParams", "result": "FormatResult" },
     "projectStatus": { "params": "ProjectStatusParams", "result": "ProjectStatusResult" },

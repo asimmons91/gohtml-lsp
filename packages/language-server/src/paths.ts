@@ -54,11 +54,42 @@ export function resolveHelperBin(configPath?: string, projectRoot?: string): str
   }
   if (process.env.GOHTML_HELPER_BIN) return process.env.GOHTML_HELPER_BIN;
   const exe = process.platform === 'win32' ? 'gohtml-go-helper.exe' : 'gohtml-go-helper';
-  const packaged = path.join(SERVER_PACKAGE_ROOT, 'bin', `${process.platform}-${process.arch}`, exe);
+  const platformLabel = `${process.platform}-${process.arch}`;
+  const packaged = path.join(SERVER_PACKAGE_ROOT, 'bin', platformLabel, exe);
   if (isExecutable(packaged)) return packaged;
+  const optional = optionalPlatformHelper(platformLabel, exe);
+  if (optional && isExecutable(optional)) return optional;
   const dev = path.join(REPO_ROOT, 'gohelper', 'bin', exe);
   if (isExecutable(dev)) return dev;
   const onPath = findOnPath(exe);
   if (onPath) return onPath;
   return packaged;
+}
+
+/** Resolve the optional npm platform helper package for this host. */
+export function optionalPlatformHelper(label: string, exe: string): string | undefined {
+  try {
+    const packageName = `@gohtml/helper-${label}`;
+    const manifest = require.resolve(`${packageName}/package.json`);
+    return path.join(path.dirname(manifest), 'bin', exe);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Candidate paths in helper discovery order (for diagnostics/tests). */
+export function helperDiscoveryCandidates(configPath?: string, projectRoot?: string): string[] {
+  const exe = process.platform === 'win32' ? 'gohtml-go-helper.exe' : 'gohtml-go-helper';
+  const platformLabel = `${process.platform}-${process.arch}`;
+  const out: string[] = [];
+  if (configPath) out.push(path.isAbsolute(configPath) ? configPath : path.resolve(projectRoot ?? process.cwd(), configPath));
+  if (process.env.GOHTML_HELPER_BIN) out.push(process.env.GOHTML_HELPER_BIN);
+  out.push(path.join(SERVER_PACKAGE_ROOT, 'bin', platformLabel, exe));
+  const optional = optionalPlatformHelper(platformLabel, exe);
+  if (optional) out.push(optional);
+  const dev = path.join(REPO_ROOT, 'gohelper', 'bin', exe);
+  out.push(dev);
+  const onPath = findOnPath(exe);
+  if (onPath) out.push(onPath);
+  return out;
 }

@@ -15,6 +15,7 @@ import {
 import {
   actionsPreserved,
   mapVirtualRangeToHost,
+  validateActionContentEdit,
   validateHostEdit,
 } from '../src/template/sourceMap';
 import { REPO_ROOT } from '../src/paths';
@@ -375,4 +376,17 @@ test('property/fuzz: scanner, masking, mappings, and validators never crash or c
     }
     void EMBEDDED_ENABLED;
   }
+});
+
+test('Phase 2 custom delimiters parse actions and validate action-content edits', () => {
+  const text = '<div>\n[[with .User]]<span>[[.Name]]</span>[[end]]\n</div>';
+  const actions = scanTemplateActions(text, { left: '[[', right: ']]' });
+  assert.equal(actions.length, 3);
+  assert.equal(actions[0].keyword, 'with');
+  assert.equal(actions[1].raw, '[[.Name]]');
+  const analysis = analyzeTemplate(text, { left: '[[', right: ']]' });
+  assert.equal(analysis.html.text.length, text.length);
+  assert.ok(!analysis.html.text.includes('[['));
+  assert.equal(validateActionContentEdit(text, { start: text.indexOf('.Name'), end: text.indexOf('.Name') + 5 }, actions), true);
+  assert.equal(validateActionContentEdit(text, { start: 0, end: 3 }, actions), false);
 });

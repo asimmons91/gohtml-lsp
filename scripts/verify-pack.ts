@@ -7,19 +7,35 @@ import { LspTestClient } from '../packages/language-server/test/helpers/lspClien
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = path.join(root, 'dist');
-const tarball = fs.readdirSync(distDir).find((name) => name.startsWith('gohtml-language-server-') && name.endsWith('.tgz'));
+const tarballs = fs.readdirSync(distDir).filter((name) => name.endsWith('.tgz'));
+const tarball = tarballs.find((name) => name.startsWith('gohtml-language-server-'));
 if (!tarball) throw new Error('no preview tarball in dist/; run npm run pack:preview first');
+const platformLabel = `${process.platform}-${process.arch}`;
+const platformTarball = tarballs.find((name) => name.startsWith(`gohtml-helper-${platformLabel}-`));
+if (!platformTarball) throw new Error(`no optional platform helper tarball for ${platformLabel} in dist/`);
 const tarballPath = path.join(distDir, tarball);
+const platformTarballPath = path.join(distDir, platformTarball);
+const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+const npmShell = process.platform === 'win32';
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'gohtml-pack-verify-'));
 try {
   fs.writeFileSync(path.join(temp, 'package.json'), JSON.stringify({ name: 'pack-verify', private: true }));
-  execFileSync('npm', ['install', '--no-audit', '--no-fund', tarballPath], { cwd: temp, stdio: 'pipe' });
+  execFileSync(npm, ['install', '--no-audit', '--no-fund', tarballPath, platformTarballPath], { cwd: temp, stdio: 'pipe', shell: npmShell });
   const installedRoot = path.join(temp, 'node_modules', '@gohtml', 'language-server');
   const cli = path.join(installedRoot, 'dist', 'cli.js');
-  const packagedHelper = path.join(installedRoot, 'bin', `${process.platform}-${process.arch}`, process.platform === 'win32' ? 'gohtml-go-helper.exe' : 'gohtml-go-helper');
+  const exe = process.platform === 'win32' ? 'gohtml-go-helper.exe' : 'gohtml-go-helper';
+  const packagedHelper = path.join(installedRoot, 'bin', platformLabel, exe);
+  const optionalHelper = path.join(temp, 'node_modules', '@gohtml', `helper-${platformLabel}`, 'bin', exe);
   if (!fs.existsSync(cli)) throw new Error('installed tarball is missing dist/cli.js');
   if (!fs.existsSync(packagedHelper)) throw new Error('installed tarball is missing the packaged helper binary');
+  if (!fs.existsSync(optionalHelper)) throw new Error('installed optional platform package is missing its helper binary');
+  const serverManifest = JSON.parse(fs.readFileSync(path.join(installedRoot, 'package.json'), 'utf8'));
+  if (!serverManifest.optionalDependencies || Object.keys(serverManifest.optionalDependencies).length !== 6) {
+    throw new Error('language-server package.json is missing optionalDependencies platform metadata');
+  }
+  // Exercise optional platform package discovery by removing the bundled copy.
+  fs.rmSync(path.join(installedRoot, 'bin'), { recursive: true, force: true });
   const version = execFileSync(process.execPath, [cli, '--version'], { cwd: temp, encoding: 'utf8' }).trim();
   if (version !== 'gohtml-lsp 0.1.0') throw new Error(`unexpected version output: ${version}`);
 
@@ -47,7 +63,7 @@ try {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     if (!labels.includes('Email')) throw new Error(`packaged server did not return semantic completion: ${JSON.stringify(labels)}`);
-    console.log(JSON.stringify({ packVerify: 'ok', version, packagedHelper: path.relative(installedRoot, packagedHelper), labels }));
+    console.log(JSON.stringify({ packVerify: 'ok', version, packagedHelper: path.relative(installedRoot, packagedHelper), optionalHelper: path.relative(temp, optionalHelper), labels }));
   } finally {
     await client.dispose();
   }

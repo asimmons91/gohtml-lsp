@@ -9,6 +9,25 @@ import (
 	"gohtml-lsp/gohelper/internal/position"
 )
 
+// Delimiters are the opening and closing template action markers.
+type Delimiters struct {
+	Left  string
+	Right string
+}
+
+// DefaultDelimiters returns the standard {{ }} action delimiters.
+func DefaultDelimiters() Delimiters {
+	return Delimiters{Left: "{{", Right: "}}"}
+}
+
+// Normalize returns valid delimiters, falling back to standard {{ }}.
+func (d Delimiters) Normalize() Delimiters {
+	if d.Left == "" || d.Right == "" || d.Left == d.Right {
+		return DefaultDelimiters()
+	}
+	return d
+}
+
 // Action is one {{ ... }} region in a template document.
 type Action struct {
 	StartByte        int               `json:"-"`
@@ -38,10 +57,19 @@ type Result struct {
 	Diagnostics []Diagnostic `json:"diagnostics"`
 }
 
-// Parse scans text into actions and conservative parse diagnostics.
+// Parse scans text into actions and conservative parse diagnostics using the
+// default {{ }} delimiters.
 func Parse(text string) Result {
+	return ParseWithDelims(text, "{{", "}}")
+}
+
+// ParseWithDelims scans text using custom template delimiters.
+func ParseWithDelims(text, left, right string) Result {
+	if left == "" || right == "" {
+		left, right = "{{", "}}"
+	}
 	idx := position.NewIndex(text)
-	actions := scanActions(text)
+	actions := scanActions(text, left, right)
 	for i := range actions {
 		actions[i].Start = idx.PositionAt(actions[i].StartByte)
 		actions[i].End = idx.PositionAt(actions[i].EndByte)
@@ -147,15 +175,15 @@ func trimmedContent(text string, start, end int) string {
 	return s
 }
 
-func scanActions(text string) []Action {
+func scanActions(text, left, right string) []Action {
 	var out []Action
-	for i := 0; i+1 < len(text); {
-		if text[i] != '{' || text[i+1] != '{' {
+	for i := 0; i+len(left) <= len(text); {
+		if !strings.HasPrefix(text[i:], left) {
 			i++
 			continue
 		}
 		start := i
-		j := i + 2
+		j := i + len(left)
 		// Opening trim marker: '-' followed by whitespace.
 		if j+1 < len(text) && text[j] == '-' && isSpace(text[j+1]) {
 			j++
@@ -174,14 +202,14 @@ func scanActions(text string) []Action {
 				break
 			}
 			afterComment := k + 2 + closeComment + 2
-			closeAction := strings.Index(text[afterComment:], "}}")
+			closeAction := strings.Index(text[afterComment:], right)
 			if closeAction < 0 {
 				a := makeAction(text, start, len(text), j, len(text), false)
 				out = append(out, a)
 				break
 			}
 			contentEnd := afterComment + closeAction
-			end := contentEnd + 2
+			end := contentEnd + len(right)
 			out = append(out, makeAction(text, start, end, j, contentEnd, true))
 			i = end
 			continue
@@ -211,9 +239,9 @@ func scanActions(text string) []Action {
 			switch c {
 			case '"', '\'', '`':
 				quote = c
-			case '}':
-				if p+1 < len(text) && text[p+1] == '}' {
-					endPos = p + 2
+			default:
+				if strings.HasPrefix(text[p:], right) {
+					endPos = p + len(right)
 					contentEnd = p
 				}
 			}

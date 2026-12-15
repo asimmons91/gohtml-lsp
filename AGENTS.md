@@ -1,13 +1,14 @@
 # AGENTS.md
 
-gohtml-lsp is an editor-agnostic LSP for Go `html/template`, covering template actions plus embedded HTML/CSS/JS. The repository is **pre-V1**: Phase 0 and Phase 1 are implemented; Phase 2 (V1 feature complete) is in progress.
+gohtml-lsp is an editor-agnostic LSP for Go `html/template`, covering template actions plus embedded HTML/CSS/JS. The repository is **pre-V1**: Phases 0, 1, and 2 (V1 feature complete) are implemented; Phase 3 release hardening is next.
 
 ## Read first
 
 - `docs/roadmap.md` — current scope, decisions, phases, and gates.
 - `docs/phase-1-requirements.md` — v0.1 requirements and exit gate.
 - `docs/phase-1-report.md` — v0.1 implementation evidence, deviations, corpus measurements, and known limitations.
-- `docs/phase-2-requirements.md` — Phase 2 V1 feature-complete requirements draft.
+- `docs/phase-2-requirements.md` — Phase 2 V1 feature-complete requirements.
+- `docs/phase-2-report.md` — Phase 2 feature-freeze evidence, deviations, performance, and remaining release work.
 - `docs/phase-0-report.md` — Gate 0 evidence and conditional-pass follow-ups.
 - `docs/adr/` — ADR-001 (runtime contract) and accepted ADR-002 (project-aware inline JS/TS contract).
 - `packages/language-server/README.md` — server CLI, local pack, and Neovim setup.

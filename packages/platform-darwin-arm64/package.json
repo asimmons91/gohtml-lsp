@@ -1,0 +1,15 @@
+{
+  "name": "@gohtml/helper-darwin-arm64",
+  "version": "0.1.0",
+  "description": "Native Go helper binary for gohtml-lsp (darwin-arm64)",
+  "license": "MIT",
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "files": [
+    "bin"
+  ]
+}
