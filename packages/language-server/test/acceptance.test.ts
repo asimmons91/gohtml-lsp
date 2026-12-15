@@ -54,10 +54,10 @@ test(
       assert.ok(items.some((item) => item.label === 'Title'), 'expected semantic Title completion from anonymous params struct');
       assert.ok(semanticMs < semanticBudgetMs, `semantic completion took ${semanticMs}ms (budget ${semanticBudgetMs}ms)`);
 
-      const hover = await client.hover(uri, pos, 5000);
+      const hover = await client.hover(uri, pos, requestTimeoutMs);
       const hoverValue = typeof hover?.contents === 'string' ? hover.contents : (hover?.contents as any)?.value ?? '';
       assert.match(hoverValue, /field `Title`/);
-      const def = await client.request<any[]>('textDocument/definition', { textDocument: { uri }, position: pos }, 5000);
+      const def = await client.request<any[]>('textDocument/definition', { textDocument: { uri }, position: pos }, requestTimeoutMs);
       assert.ok(Array.isArray(def) && def.length > 0);
       assert.match(def[0].targetUri ?? def[0].uri, /controllers\/route\.go$/);
 

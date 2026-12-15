@@ -409,7 +409,8 @@ func main() {
     client.didChangeFull(pageUri, changed, 2);
     await client.waitForDiagnostics(pageUri, (items) => items.some((d) => d.code === 'template/undefined'), 15_000);
     const elapsed = performance.now() - start;
-    assert.ok(elapsed < 1000, `diagnostics refresh took ${elapsed}ms, target < 1000ms`);
+    const refreshBudgetMs = Number(process.env.GOHTML_TEST_DIAGNOSTIC_REFRESH_BUDGET_MS ?? 1000);
+    assert.ok(elapsed < refreshBudgetMs, `diagnostics refresh took ${elapsed}ms, budget ${refreshBudgetMs}ms`);
 
     // Cross-file TypeScript rename from an embedded script must be refused.
     const valuePos = posAtNeedle(pageText, 'console.log(value)', 'console.log('.length + 2);

@@ -1023,7 +1023,8 @@ test('helper outage degrades fast while HTML/CSS/TS and local template syntax ke
     const pos = posAtEndOfNeedle(pageText, '.User.}}', '.User.'.length);
     const start = performance.now();
     const items = await client.completion(pageUri, pos, 5000);
-    assert.ok(performance.now() - start < 1500);
+    const outageBudgetMs = Number(process.env.GOHTML_TEST_HELPER_OUTAGE_BUDGET_MS ?? 1500);
+    assert.ok(performance.now() - start < outageBudgetMs, `helper outage completion exceeded ${outageBudgetMs}ms budget`);
     assert.deepEqual(labels(items), []);
 
     const lines = pageText.split('\n');
