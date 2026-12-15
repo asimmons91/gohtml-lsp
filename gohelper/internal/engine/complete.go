@@ -82,13 +82,16 @@ func (m *Manager) Complete(uri, text string, protoPos protocol.Position) protoco
 		return result
 	}
 	current := typeSet{}
+	flowFound := false
 	if set := primarySetForFile(projectIndex, filePath); set != nil {
 		graph := graphWithOverride(set, projectIndex.Root, filePath, text)
 		flow := analyzeGraphFlow(projectIndex, graph)
-		env := flow.envFor(filePath, actionIndexByStart(parsed.Actions, action.StartByte))
-		current = env.dot
+		if env, ok := flow.envFor(filePath, actionIndexByStart(parsed.Actions, action.StartByte)); ok {
+			current = env.dot
+			flowFound = true
+		}
 	}
-	if current.empty() && site.RootType != nil {
+	if !flowFound && site.RootType != nil {
 		current = typeSetOf(site.RootType)
 	}
 	if current.empty() {

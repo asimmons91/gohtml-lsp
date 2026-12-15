@@ -128,18 +128,16 @@ type setFlow struct {
 	actionEnvs map[string]map[int]flowEnv
 }
 
-func (f *setFlow) envFor(file string, actionIndex int) flowEnv {
+func (f *setFlow) envFor(file string, actionIndex int) (flowEnv, bool) {
 	if f == nil {
-		return flowEnv{}
+		return flowEnv{}, false
 	}
 	envs := f.actionEnvs[filepath.Clean(file)]
 	if envs == nil {
-		return flowEnv{}
+		return flowEnv{}, false
 	}
-	if env, ok := envs[actionIndex]; ok {
-		return env
-	}
-	return flowEnv{}
+	env, ok := envs[actionIndex]
+	return env, ok
 }
 
 type flowBounds struct {

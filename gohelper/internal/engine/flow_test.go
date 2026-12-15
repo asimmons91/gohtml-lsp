@@ -118,6 +118,37 @@ func main() {
 	}
 }
 
+func TestUnknownBranchDoesNotFallbackToRootType(t *testing.T) {
+	pageText := `{{with .Unknown}}<span>{{.}}</span>{{end}}`
+	root, m := readyFlowManager(t, map[string]string{
+		"main.go": `package main
+
+import (
+	"html/template"
+	"os"
+)
+
+type PageData struct{ Title string; Unknown any }
+
+func main() {
+	tmpl := template.Must(template.ParseFiles("page.gotmpl"))
+	_ = tmpl.Execute(os.Stdout, PageData{})
+}
+`,
+		"page.gotmpl": pageText,
+	})
+	pageFile := filepath.Join(root, "page.gotmpl")
+	offset := strings.Index(pageText, "<span>{{.}}") + len("<span>{{.")
+	res := m.Complete(fileURI(pageFile), pageText, flowPos(pageText, offset))
+	if len(res.Items) != 0 {
+		t.Fatalf("unknown with-branch fell back to root fields: %+v", res.Items)
+	}
+	hover := m.Hover(fileURI(pageFile), pageText, flowPos(pageText, offset))
+	if hover.Status == "ok" {
+		t.Fatalf("unknown with-branch hover fell back to root type: %+v", hover)
+	}
+}
+
 func TestCallEdgePropagationAndConservativeUnion(t *testing.T) {
 	pageText := strings.Join([]string{
 		`{{template "card" .User}}{{template "card" .Admin}}`,

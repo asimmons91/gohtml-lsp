@@ -106,7 +106,7 @@ func (m *Manager) Hover(uri, text string, protoPos protocol.Position) protocol.H
 	}
 	tf := parseTemplateFile(filePath, text)
 	actionIndex := actionIndexByStart(parsed.Actions, action.StartByte)
-	flowEnvAt := func() flowEnv {
+	flowEnvAt := func() (flowEnv, bool) {
 		set := primarySetForFile(index, filePath)
 		graph := graphWithOverride(set, index.Root, filePath, text)
 		return analyzeGraphFlow(index, graph).envFor(filePath, actionIndex)
@@ -165,8 +165,10 @@ func (m *Manager) Hover(uri, text string, protoPos protocol.Position) protocol.H
 		if decl.InitExpr != "" {
 			fmt.Fprintf(&b, "\n\n```go\n%s := %s\n```", decl.Name, decl.InitExpr)
 		}
-		if varType := flowEnvAt().vars[selected.text]; !varType.empty() {
-			fmt.Fprintf(&b, "\n\nType: `%s`", typeSetString(varType))
+		if env, ok := flowEnvAt(); ok {
+			if varType := env.vars[selected.text]; !varType.empty() {
+				fmt.Fprintf(&b, "\n\nType: `%s`", typeSetString(varType))
+			}
 		}
 		return protocol.HoverResult{Status: "ok", Contents: b.String(), Range: rangeAt(selected.start, selected.end)}
 	}
@@ -181,8 +183,10 @@ func (m *Manager) Hover(uri, text string, protoPos protocol.Position) protocol.H
 			if site == nil {
 				return protocol.HoverResult{Status: "unknown", Reason: "no dot type available for this template file"}
 			}
-			base := flowEnvAt().dot
-			if base.empty() && site.RootType != nil {
+			base := typeSet{}
+			if env, ok := flowEnvAt(); ok {
+				base = env.dot
+			} else if site.RootType != nil {
 				base = typeSetOf(site.RootType)
 			}
 			if base.empty() {
@@ -320,8 +324,10 @@ func (m *Manager) Definition(uri, text string, protoPos protocol.Position) proto
 			actionIndex := actionIndexByStart(parsed.Actions, action.StartByte)
 			set := primarySetForFile(index, filePath)
 			graph := graphWithOverride(set, index.Root, filePath, text)
-			base := analyzeGraphFlow(index, graph).envFor(filePath, actionIndex).dot
-			if base.empty() && site.RootType != nil {
+			base := typeSet{}
+			if env, ok := analyzeGraphFlow(index, graph).envFor(filePath, actionIndex); ok {
+				base = env.dot
+			} else if site.RootType != nil {
 				base = typeSetOf(site.RootType)
 			}
 			if base.empty() {
