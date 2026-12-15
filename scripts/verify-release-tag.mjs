@@ -4,7 +4,9 @@
 import fs from 'node:fs';
 import { assertManifests, parseReleaseTag } from './release-lib.mjs';
 
-const tag = process.argv[2] || process.env.GITHUB_REF_NAME || '';
+const args = process.argv.slice(2);
+const noOutput = args.includes('--no-output');
+const tag = args.find((arg) => !arg.startsWith('--')) || process.env.GITHUB_REF_NAME || '';
 let parsed;
 try {
   parsed = parseReleaseTag(tag);
@@ -14,7 +16,7 @@ try {
   process.exit(1);
 }
 
-if (process.env.GITHUB_OUTPUT) {
+if (!noOutput && process.env.GITHUB_OUTPUT) {
   fs.appendFileSync(
     process.env.GITHUB_OUTPUT,
     `version=${parsed.version}\nprerelease=${parsed.prerelease}\ntag=${parsed.tag}\n`,

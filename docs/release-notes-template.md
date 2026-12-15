@@ -25,12 +25,24 @@ curl -LO https://github.com/{{REPOSITORY}}/releases/download/{{TAG}}/gohtml-lang
 curl -LO https://github.com/{{REPOSITORY}}/releases/download/{{TAG}}/gohtml-helper-linux-x64-{{VERSION}}.tgz
 curl -LO https://github.com/{{REPOSITORY}}/releases/download/{{TAG}}/SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
-gh attestation verify gohtml-language-server-{{VERSION}}.tgz --repo {{REPOSITORY}}
-gh attestation verify gohtml-helper-linux-x64-{{VERSION}}.tgz --repo {{REPOSITORY}}
+gh attestation verify gohtml-language-server-{{VERSION}}.tgz --repo {{REPOSITORY}} --signer-workflow {{REPOSITORY}}/.github/workflows/release.yml --source-ref refs/tags/{{TAG}}
+gh attestation verify gohtml-helper-linux-x64-{{VERSION}}.tgz --repo {{REPOSITORY}} --signer-workflow {{REPOSITORY}}/.github/workflows/release.yml --source-ref refs/tags/{{TAG}}
 npm install --no-save ./gohtml-language-server-{{VERSION}}.tgz ./gohtml-helper-linux-x64-{{VERSION}}.tgz
 ```
 
-On macOS use `shasum -a 256 -c SHA256SUMS` (or `shasum -a 256 <files>` for selected assets); on Windows use PowerShell `Get-FileHash <file> -Algorithm SHA256` and compare against `SHA256SUMS`. Verify checksums and attestations before running `npm install`.
+On macOS, verify selected downloads with:
+```bash
+grep -F -e '  gohtml-language-server-{{VERSION}}.tgz' -e '  gohtml-helper-linux-x64-{{VERSION}}.tgz' SHA256SUMS | shasum -a 256 -c -
+```
+On Windows PowerShell, verify selected downloads with:
+```powershell
+$wanted = @('gohtml-language-server-{{VERSION}}.tgz', 'gohtml-helper-linux-x64-{{VERSION}}.tgz')
+Get-Content SHA256SUMS | Where-Object { $line = $_; $wanted | Where-Object { $line.EndsWith("  $_") } } | ForEach-Object {
+  $hash, $name = $_ -split '\s+', 2
+  if ((Get-FileHash $name -Algorithm SHA256).Hash.ToLower() -ne $hash.ToLower()) { throw "checksum mismatch: $name" }
+}
+```
+Verify checksums and attestations before running `npm install`.
 
 Then configure Neovim manually using `packages/nvim` and `require('gohtml').setup({...})`; see `packages/language-server/README.md` for the full Neovim, `go -C gohelper install ./cmd/gohtml-go-helper` fallback, and `:checkhealth gohtml_lsp` instructions.
 
@@ -60,8 +72,8 @@ sha256sum -c SHA256SUMS --ignore-missing
 Where GitHub artifact attestations are available, verify each downloaded tarball with:
 
 ```bash
-gh attestation verify gohtml-language-server-{{VERSION}}.tgz --repo {{REPOSITORY}}
-gh attestation verify gohtml-helper-linux-x64-{{VERSION}}.tgz --repo {{REPOSITORY}}
+gh attestation verify gohtml-language-server-{{VERSION}}.tgz --repo {{REPOSITORY}} --signer-workflow {{REPOSITORY}}/.github/workflows/release.yml --source-ref refs/tags/{{TAG}}
+gh attestation verify gohtml-helper-linux-x64-{{VERSION}}.tgz --repo {{REPOSITORY}} --signer-workflow {{REPOSITORY}}/.github/workflows/release.yml --source-ref refs/tags/{{TAG}}
 ```
 
 ## License, SBOM, and notices

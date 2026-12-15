@@ -171,6 +171,36 @@ local function main()
   assert_true(health_lines:find('Go helper handshake succeeded', 1, true) ~= nil, ':checkhealth did not include helper handshake')
   summary.health = true
 
+  -- Commands exist; formatting is opt-in/off by default and no-ops unchanged.
+  for _, command_name in ipairs({ 'GohtmlFormat', 'GohtmlRename', 'GohtmlCodeAction' }) do
+    assert_true(vim.fn.exists(':' .. command_name) == 2, 'missing command: ' .. command_name)
+  end
+  local before_format = vim.api.nvim_buf_get_lines(page_buf, 0, -1, false)
+  vim.api.nvim_set_current_buf(page_buf)
+  vim.cmd('GohtmlFormat')
+  vim.wait(500, function() return false end, 20)
+  local after_format = vim.api.nvim_buf_get_lines(page_buf, 0, -1, false)
+  assert_true(vim.deep_equal(before_format, after_format), 'formatting must no-op when disabled by default')
+  summary.commands = true
+  summary.formatNoop = true
+
+  -- No gopls client attached anywhere.
+  for _, c in ipairs(vim.lsp.get_clients()) do
+    assert_true(c.name ~= 'gopls', 'gopls must not be attached')
+  end
+  summary.noGopls = true
+
+  -- .html is not attached without plugin opt-in.
+  if vim.fn.filereadable(project_dir .. '/page.html') == 1 then
+    vim.cmd('edit ' .. vim.fn.fnameescape(project_dir .. '/page.html'))
+    local html_buf = vim.api.nvim_get_current_buf()
+    vim.wait(500, function() return false end, 20)
+    for _, c in ipairs(clients_for(html_buf)) do
+      assert_true(c.name ~= 'gohtml_lsp', '.html must not attach without plugin html opt-in')
+    end
+    summary.htmlOptIn = true
+  end
+
   vim.fn.writefile({ vim.json.encode(summary) }, result_file)
   print('RELEASE_SMOKE_OK ' .. vim.json.encode(summary))
   vim.cmd('qa!')

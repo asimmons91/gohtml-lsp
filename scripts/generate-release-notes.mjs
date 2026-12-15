@@ -17,9 +17,15 @@ function git(args, fallback = '') {
 
 function collectChanges(version) {
   const tag = `v${version}`;
-  const previous = git(['describe', '--tags', '--abbrev=0', `${tag}^`]);
-  const range = previous ? `${previous}..${tag}` : 'HEAD';
-  const log = git(['log', '--no-merges', '--pretty=format:- %s (%h)', '-n', previous ? '200' : '60', range]);
+  const isPrerelease = version.includes('-rc.');
+  const tagExists = Boolean(git(['rev-parse', '--verify', `${tag}^{commit}`]));
+  const target = tagExists ? tag : 'HEAD';
+  const describeArgs = ['describe', '--tags', '--abbrev=0'];
+  if (!isPrerelease) describeArgs.push('--exclude', '*-rc.*');
+  describeArgs.push(tagExists ? `${tag}^` : 'HEAD');
+  const previous = git(describeArgs);
+  const range = previous ? `${previous}..${target}` : target;
+  const log = git(['log', '--no-merges', '--pretty=format:- %s (%h)', '-n', '200', range]);
   if (log) return log;
   return '- Initial V1 release.';
 }

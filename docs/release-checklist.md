@@ -7,7 +7,7 @@ This checklist is gate-driven; there is no fixed release date or soak duration. 
 - [ ] `main` CI is green, including the full test suite on Linux/macOS/Windows, Go 1.25–1.27, Neovim 0.11–0.13, Node 26 minimum/latest, platform builds, release dry-run, and clean-install matrix.
 - [ ] Confirm the release version and tag: `v1.0.0-rc.N` for a candidate or `v1.0.0` for final. The tag version MUST match every workspace/package manifest and `package-lock.json`.
 - [ ] Set the version with `npm run version:set -- <version>` and regenerate third-party notices (`npm run generate:notices`); commit the version/notices update.
-- [ ] Run `npm run check:licenses`, `npm run check:notices`, `npm run check:security`, `npm run test:all`, and `npm run perf:measure`; record results and performance numbers.
+- [ ] Run `npm run check:licenses`, `npm run check:notices`, `npm run check:security`, `npm run test:all`, `npm run test:release`, and `npm run perf:measure`; record results and performance numbers.
 - [ ] Run the clean-install fallback/degradation checks: matching helper installed, `go -C gohelper install ./cmd/gohtml-go-helper` + `GOHTML_HELPER_BIN`, and packaged-helper-absent/unsupported-platform degradation (HTML/CSS/TS/template syntax still works and health reports clear warnings).
 - [ ] Open/merge the version-bump PR through the repository review workflow; confirm `main` is green after merge.
 - [ ] Confirm the tag does not already exist and no GitHub Release exists for it (the workflow rejects duplicate/overwritten releases).
@@ -20,7 +20,7 @@ This checklist is gate-driven; there is no fixed release date or soak duration. 
 - [ ] Confirm the publishing job downloaded the published release assets and verified their checksums and attestations.
 - [ ] Download the published assets into a clean directory and verify:
   - [ ] `sha256sum -c SHA256SUMS` (or SHA-256 equivalent) passes.
-  - [ ] `gh attestation verify <asset> --repo <owner>/<repo>` succeeds for release assets.
+  - [ ] `gh attestation verify <asset> --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/release.yml --source-ref refs/tags/<tag>` succeeds for release assets.
   - [ ] All seven tarballs, `SHA256SUMS`, `gohtml-lsp-<version>.cdx.json`, and `THIRD_PARTY_NOTICES.md` are present and named for the tag version.
   - [ ] SBOM parses as CycloneDX 1.5 JSON and includes the server, six helper packages, npm runtime dependencies, Go modules, and escaping-fork attribution.
   - [ ] Release notes include summary/changes, migration/breaking notes, install commands/asset links, compatibility matrix summary, known limitations, checksum/attestation instructions, and SBOM/notices links.

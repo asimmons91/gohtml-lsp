@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  attestations: read
 
 concurrency:
   group: release-${{ github.ref_name }}
@@ -24,6 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -41,24 +43,61 @@ jobs:
           SHA=$(git rev-parse 'HEAD^{commit}')
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           node scripts/verify-release-tag.mjs "$TAG"
-          if gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' | grep -Fxq "$TAG"; then
+          all_releases=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name')
+          if grep -Fxq "$TAG" <<<"$all_releases"; then
             echo "GitHub Release already exists for $TAG; refusing to overwrite" >&2
             exit 1
           fi
           if [[ "$TAG" != *-rc.* ]]; then
             base="${TAG#v}"
+            base_re="${base//./\\.}"
+            published_prereleases=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[] | select(.draft == false and .prerelease == true) | .tag_name')
             found=0
-            while IFS= read -r rctag; do
-              if [[ "$rctag" == "v${base}-rc."* ]]; then
-                num="${rctag##*-rc.}"
-                if [[ "$num" =~ ^[0-9]+$ ]]; then
-                  found=1
-                  break
-                fi
+            while IFS= read -r candidate; do
+              [[ "$candidate" =~ ^v${base_re}-rc\.[0-9]+$ ]] || continue
+              rc_version="${candidate#v}"
+              rc_dir=$(mktemp -d)
+              rc_ok=1
+              if ! gh release download "$candidate" --dir "$rc_dir" --pattern '*' >/dev/null 2>&1; then
+                rc_ok=0
               fi
-            done < <(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[] | select(.prerelease) | .tag_name')
+              if [ "$rc_ok" = "1" ]; then
+                for asset_name in \
+                  "gohtml-language-server-${rc_version}.tgz" \
+                  "gohtml-helper-linux-x64-${rc_version}.tgz" \
+                  "gohtml-helper-linux-arm64-${rc_version}.tgz" \
+                  "gohtml-helper-darwin-x64-${rc_version}.tgz" \
+                  "gohtml-helper-darwin-arm64-${rc_version}.tgz" \
+                  "gohtml-helper-win32-x64-${rc_version}.tgz" \
+                  "gohtml-helper-win32-arm64-${rc_version}.tgz" \
+                  "gohtml-lsp-${rc_version}.cdx.json" \
+                  "THIRD_PARTY_NOTICES.md" \
+                  "SHA256SUMS"; do
+                  if [ ! -f "$rc_dir/$asset_name" ]; then rc_ok=0; break; fi
+                done
+              fi
+              if [ "$rc_ok" = "1" ]; then
+                (cd "$rc_dir" && sha256sum -c SHA256SUMS >/dev/null 2>&1) || rc_ok=0
+              fi
+              if [ "$rc_ok" = "1" ]; then
+                for asset in "$rc_dir"/*; do
+                  if ! gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" \
+                    --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+                    --source-ref "refs/tags/$candidate" >/dev/null 2>&1; then
+                    rc_ok=0
+                    break
+                  fi
+                done
+              fi
+              if [ "$rc_ok" = "1" ]; then
+                found=1
+                rm -rf "$rc_dir"
+                break
+              fi
+              rm -rf "$rc_dir"
+            done < <(printf '%s\n' "$published_prereleases" | grep -E "^v${base_re}-rc\\.[0-9]+$" | sort -Vr || true)
             if [ "$found" != "1" ]; then
-              echo "final release requires a published v${base}-rc.N prerelease" >&2
+              echo "final release requires a verified passing v${base}-rc.N prerelease" >&2
               exit 1
             fi
           fi
@@ -93,7 +132,7 @@ jobs:
 
       - run: npm ci
       - run: npm run pack:release
-      - run: ./node_modules/.bin/tsx scripts/verify-release.ts --skip-neovim
+      - run: npm run verify:release -- --skip-neovim
 
       - uses: actions/upload-artifact@v7
         with:
@@ -101,8 +140,72 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  clean-install:
+    name: clean-install canonical (${{ matrix.label }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: linux-x64
+            runner: ubuntu-latest
+          - label: linux-arm64
+            runner: ubuntu-24.04-arm
+          - label: darwin-x64
+            runner: macos-15-intel
+          - label: darwin-arm64
+            runner: macos-latest
+          - label: win32-x64
+            runner: windows-latest
+          - label: win32-arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.1'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+
+      - name: Setup Neovim (Linux/macOS/Windows x64)
+        if: matrix.label != 'win32-arm64'
+        uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: v0.13.0
+
+      - name: Setup Neovim (Windows arm64 native)
+        if: matrix.label == 'win32-arm64'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-win-arm64.zip" -OutFile "$env:RUNNER_TEMP\nvim.zip"
+          Expand-Archive "$env:RUNNER_TEMP\nvim.zip" -DestinationPath "$env:RUNNER_TEMP\nvim" -Force
+          $nvim = Get-ChildItem "$env:RUNNER_TEMP\nvim" -Recurse -Filter nvim.exe | Select-Object -First 1
+          if (-not $nvim) { throw "nvim.exe not found in arm64 archive" }
+          $nvim.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & $nvim.FullName --version | Select-Object -First 1
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-assets
+          path: dist
+
+      - run: npm ci
+      - run: npm run verify:release
+
   publish:
-    needs: [validate, build]
+    needs: [validate, build, clean-install]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -124,14 +227,14 @@ jobs:
           name: release-assets
           path: dist
 
-      - name: Revalidate tag/manifests and artifact checksums
+      - name: Revalidate tag/manifests, duplicate guard, and artifact checksums
         env:
           TAG: ${{ needs.validate.outputs.tag }}
           SHA: ${{ needs.validate.outputs.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          node scripts/verify-release-tag.mjs "$TAG"
+          node scripts/verify-release-tag.mjs --no-output "$TAG"
           git fetch --force --no-tags origin "refs/tags/$TAG:refs/tags/$TAG"
           remote_sha=$(git rev-parse "${TAG}^{commit}")
           if [ "$remote_sha" != "$SHA" ]; then
@@ -139,7 +242,8 @@ jobs:
             exit 1
           fi
           (cd dist && sha256sum -c SHA256SUMS)
-          if gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' | grep -Fxq "$TAG"; then
+          all_releases=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name')
+          if grep -Fxq "$TAG" <<<"$all_releases"; then
             echo "GitHub Release already exists for $TAG; refusing to overwrite" >&2
             exit 1
           fi
@@ -153,42 +257,55 @@ jobs:
             dist/THIRD_PARTY_NOTICES.md
             dist/SHA256SUMS
 
-      - name: Publish GitHub Release atomically
+      - name: Verify local assets and attestations before publishing
+        env:
+          TAG: ${{ needs.validate.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS)
+          for asset in dist/*.tgz dist/*.cdx.json dist/THIRD_PARTY_NOTICES.md dist/SHA256SUMS; do
+            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref "refs/tags/$TAG"
+          done
+
+      - name: Publish GitHub Release atomically and verify published assets
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.validate.outputs.tag }}
           PRERELEASE: ${{ needs.validate.outputs.prerelease }}
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
           set -euo pipefail
           assets=(dist/*.tgz dist/*.cdx.json dist/THIRD_PARTY_NOTICES.md dist/SHA256SUMS)
-          PUBLISHED=0
+          CREATED=0
+          VERIFIED=0
           cleanup() {
-            if [ "$PUBLISHED" != "1" ]; then
+            if [ "$CREATED" = "1" ] && [ "$VERIFIED" != "1" ]; then
               gh release delete "$TAG" --yes >/dev/null 2>&1 || true
             fi
           }
           trap cleanup EXIT
           gh release create "$TAG" --draft --verify-tag --title "gohtml-lsp $TAG" --notes-file dist/RELEASE_NOTES.md
+          CREATED=1
           gh release upload "$TAG" "${assets[@]}"
           if [ "$PRERELEASE" = "true" ]; then
-            gh release edit "$TAG" --draft=false --prerelease
+            if ! gh release edit "$TAG" --draft=false --prerelease; then
+              if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = "true" ]; then exit 1; fi
+            fi
           else
-            gh release edit "$TAG" --draft=false
+            if ! gh release edit "$TAG" --draft=false; then
+              if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = "true" ]; then exit 1; fi
+            fi
           fi
-          PUBLISHED=1
-
-      - name: Verify published release assets, checksums, and attestations
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.validate.outputs.tag }}
-          VERSION: ${{ needs.validate.outputs.version }}
-        run: |
-          set -euo pipefail
           rm -rf published-assets
           gh release download "$TAG" --dir published-assets --pattern '*'
           (cd published-assets && sha256sum -c SHA256SUMS)
           for asset in published-assets/*; do
-            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY"
+            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref "refs/tags/$TAG"
           done
           node - "$TAG" "$VERSION" <<'NODE'
           const { execFileSync } = require('node:child_process');
@@ -212,3 +329,4 @@ jobs:
           if (!tag.includes('-rc.') && data.isPrerelease) throw new Error(`final release ${tag} must not be marked prerelease`);
           console.log(`verified release ${tag}: ${names.length} assets, prerelease=${data.isPrerelease}`);
           NODE
+          VERIFIED=1

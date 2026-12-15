@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ROOT, getReleaseVersion, normalizeNewlines, validateVersion } from './release-lib.mjs';
-import { collectReleaseInventory } from './release-inventory.mjs';
+import { ALLOWED_LICENSES, collectReleaseInventory } from './release-inventory.mjs';
 
 function deterministicUuid(seed) {
   const hash = crypto.createHash('sha256').update(seed).digest('hex');
@@ -44,9 +44,7 @@ function componentFromGoModule(mod) {
   };
 }
 
-export function buildSbom(version = getReleaseVersion(), inventory = collectReleaseInventory(version)) {
-  validateVersion(version);
-  const rootRef = `pkg:generic/gohtml-lsp@${version}`;
+function buildComponents(version, inventory) {
   const components = [
     ...inventory.projectPackages.map((pkg) => componentFromPackage(pkg)),
     ...inventory.npmPackages.map((pkg) => componentFromPackage(pkg)),
@@ -75,6 +73,13 @@ export function buildSbom(version = getReleaseVersion(), inventory = collectRele
       seen.set(component['bom-ref'], 1);
     }
   }
+  return components;
+}
+
+export function buildSbom(version = getReleaseVersion(), inventory = collectReleaseInventory(version)) {
+  validateVersion(version);
+  const rootRef = `pkg:generic/gohtml-lsp@${version}`;
+  const components = buildComponents(version, inventory);
   const refs = components.map((component) => component['bom-ref']);
   return {
     bomFormat: 'CycloneDX',
@@ -105,33 +110,50 @@ export function validateSbom(sbom, version, inventory = collectReleaseInventory(
   if (sbom.bomFormat !== 'CycloneDX') errors.push('SBOM bomFormat is not CycloneDX');
   if (sbom.specVersion !== '1.5') errors.push(`SBOM specVersion must be 1.5, got ${String(sbom.specVersion)}`);
   if (!/^urn:uuid:[0-9a-f-]{36}$/i.test(sbom.serialNumber ?? '')) errors.push('SBOM serialNumber is not a UUID URN');
-  if (sbom.metadata?.component?.version !== version) errors.push(`SBOM metadata.component.version must be ${version}`);
+  const rootRef = `pkg:generic/gohtml-lsp@${version}`;
+  const root = sbom.metadata?.component;
+  if (root?.name !== 'gohtml-lsp') errors.push('SBOM metadata.component.name must be gohtml-lsp');
+  if (root?.version !== version) errors.push(`SBOM metadata.component.version must be ${version}`);
+  if (root?.['bom-ref'] !== rootRef) errors.push(`SBOM metadata.component.bom-ref must be ${rootRef}`);
+  if (root?.purl !== rootRef) errors.push(`SBOM metadata.component.purl must be ${rootRef}`);
+  const rootLicenseIds = (root?.licenses ?? []).map((entry) => entry?.license?.id);
+  if (rootLicenseIds.length !== 1 || rootLicenseIds[0] !== 'MIT') errors.push('SBOM metadata.component license must be MIT');
+
   const components = Array.isArray(sbom.components) ? sbom.components : [];
+  const expectedComponents = buildComponents(version, inventory);
+  const expectedByKey = new Map(expectedComponents.map((component) => [`${component.name}@${component.version}`, component]));
   const byName = new Map();
   for (const component of components) {
     const key = `${component.name}@${component.version}`;
     if (byName.has(key)) errors.push(`SBOM duplicate component ${key}`);
     byName.set(key, component);
-    if (!component.purl) errors.push(`SBOM component ${key} missing purl`);
-    const licenses = Array.isArray(component.licenses) ? component.licenses : [];
-    if (licenses.length === 0) errors.push(`SBOM component ${key} missing license`);
+    const expected = expectedByKey.get(key);
+    if (!expected) {
+      errors.push(`SBOM contains unexpected component ${key}`);
+      continue;
+    }
+    if (component['bom-ref'] !== expected['bom-ref']) errors.push(`SBOM component ${key} bom-ref must be ${expected['bom-ref']}`);
+    if (component.purl !== expected.purl) errors.push(`SBOM component ${key} purl must be ${expected.purl}`);
+    if (component.scope !== expected.scope) errors.push(`SBOM component ${key} scope must be ${expected.scope}`);
+    const licenseIds = (Array.isArray(component.licenses) ? component.licenses : []).map((entry) => entry?.license?.id);
+    if (licenseIds.length !== 1 || !ALLOWED_LICENSES.has(licenseIds[0])) {
+      errors.push(`SBOM component ${key} has invalid/empty license`);
+    } else if (licenseIds[0] !== expected.licenses[0]?.license?.id) {
+      errors.push(`SBOM component ${key} license must be ${expected.licenses[0]?.license?.id}, got ${licenseIds[0]}`);
+    }
+    const expectedHashes = JSON.stringify(expected.hashes ?? []);
+    const actualHashes = JSON.stringify(component.hashes ?? []);
+    if (actualHashes !== expectedHashes) errors.push(`SBOM component ${key} hashes do not match inventory`);
+    const expectedRefs = JSON.stringify(expected.externalReferences ?? []);
+    const actualRefs = JSON.stringify(component.externalReferences ?? []);
+    if (actualRefs !== expectedRefs) errors.push(`SBOM component ${key} externalReferences do not match inventory`);
   }
-  const expectedKeys = [
-    ...inventory.projectPackages.map((pkg) => `${pkg.name}@${pkg.version}`),
-    ...inventory.npmPackages.map((pkg) => `${pkg.name}@${pkg.version}`),
-    ...inventory.goModules.map((mod) => `${mod.path}@${mod.version}`),
-    `${inventory.escapeFork.name}@${inventory.escapeFork.version}`,
-  ];
-  const expectedKeySet = new Set(expectedKeys);
-  for (const key of expectedKeySet) {
+  for (const key of expectedByKey.keys()) {
     if (!byName.has(key)) errors.push(`SBOM missing component ${key}`);
-  }
-  for (const key of byName.keys()) {
-    if (!expectedKeySet.has(key)) errors.push(`SBOM contains unexpected component ${key}`);
   }
   const refs = new Set(components.map((component) => component['bom-ref']));
   if (refs.size !== components.length) errors.push('SBOM component bom-ref values are not unique');
-  const rootDep = Array.isArray(sbom.dependencies) ? sbom.dependencies.find((dep) => dep.ref === sbom.metadata?.component?.['bom-ref']) : undefined;
+  const rootDep = Array.isArray(sbom.dependencies) ? sbom.dependencies.find((dep) => dep.ref === rootRef) : undefined;
   if (!rootDep) errors.push('SBOM missing root dependency entry');
   const dependsOn = Array.isArray(rootDep?.dependsOn) ? rootDep.dependsOn : [];
   const dependsOnSet = new Set(dependsOn);

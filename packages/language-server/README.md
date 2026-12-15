@@ -24,12 +24,24 @@ curl -LO https://github.com/asimmons91/gohtml-lsp/releases/download/v1.0.0/gohtm
 curl -LO https://github.com/asimmons91/gohtml-lsp/releases/download/v1.0.0/gohtml-helper-linux-x64-1.0.0.tgz
 curl -LO https://github.com/asimmons91/gohtml-lsp/releases/download/v1.0.0/SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
-gh attestation verify gohtml-language-server-1.0.0.tgz --repo asimmons91/gohtml-lsp
-gh attestation verify gohtml-helper-linux-x64-1.0.0.tgz --repo asimmons91/gohtml-lsp
+gh attestation verify gohtml-language-server-1.0.0.tgz --repo asimmons91/gohtml-lsp --signer-workflow asimmons91/gohtml-lsp/.github/workflows/release.yml --source-ref refs/tags/v1.0.0
+gh attestation verify gohtml-helper-linux-x64-1.0.0.tgz --repo asimmons91/gohtml-lsp --signer-workflow asimmons91/gohtml-lsp/.github/workflows/release.yml --source-ref refs/tags/v1.0.0
 npm install --no-save ./gohtml-language-server-1.0.0.tgz ./gohtml-helper-linux-x64-1.0.0.tgz
 ```
 
-On macOS use `shasum -a 256 -c SHA256SUMS` (or `shasum -a 256 <files>` for selected assets); on Windows use PowerShell `Get-FileHash <file> -Algorithm SHA256` and compare against `SHA256SUMS`. Verify checksums and attestations before running `npm install`.
+On macOS, verify selected downloads with:
+```bash
+grep -F -e '  gohtml-language-server-1.0.0.tgz' -e '  gohtml-helper-linux-x64-1.0.0.tgz' SHA256SUMS | shasum -a 256 -c -
+```
+On Windows PowerShell, verify selected downloads with:
+```powershell
+$wanted = @('gohtml-language-server-1.0.0.tgz', 'gohtml-helper-linux-x64-1.0.0.tgz')
+Get-Content SHA256SUMS | Where-Object { $line = $_; $wanted | Where-Object { $line.EndsWith("  $_") } } | ForEach-Object {
+  $hash, $name = $_ -split '\s+', 2
+  if ((Get-FileHash $name -Algorithm SHA256).Hash.ToLower() -ne $hash.ToLower()) { throw "checksum mismatch: $name" }
+}
+```
+Verify checksums and attestations before running `npm install`.
 
 The server tarball is platform-neutral and does not bundle a platform helper; the matching helper tarball installs as `@gohtml/helper-<platform>-<arch>` alongside it. The CLI is available at `./node_modules/@gohtml/language-server/dist/cli.js` (or the `gohtml-lsp` bin when installed in a bin directory):
 

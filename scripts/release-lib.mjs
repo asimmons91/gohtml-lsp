@@ -224,12 +224,15 @@ export function validateServerPackage(manifest, version, files = []) {
   if (manifest?.name !== '@gohtml/language-server') errors.push(`server package name must be @gohtml/language-server, got ${String(manifest?.name)}`);
   if (manifest?.version !== version) errors.push(`server package version must be ${version}, got ${String(manifest?.version)}`);
   if (manifest?.license !== 'MIT') errors.push('server package license must be MIT');
+  const binTarget = String(manifest?.bin?.['gohtml-lsp'] ?? '').replace(/^\.\//, '');
+  if (binTarget !== 'dist/cli.js') errors.push('server package bin.gohtml-lsp must be dist/cli.js');
   for (const target of TARGETS) {
     const dep = `@gohtml/helper-${target.label}`;
     if (manifest?.optionalDependencies?.[dep] !== version) {
       errors.push(`server package optionalDependencies.${dep} must be ${version}`);
     }
   }
+  const allowed = new Set(['LICENSE', 'README.md', 'package.json', 'dist/cli.js']);
   for (const file of files) {
     const normalized = String(file).replace(/\\/g, '/');
     if (normalized === 'bin' || normalized.startsWith('bin/')) {
@@ -239,9 +242,12 @@ export function validateServerPackage(manifest, version, files = []) {
     if (/(^|\/)(test|tests|fixtures|corpus|\.corpus|\.git)(\/|$)/.test(normalized)) {
       errors.push(`server tarball contains disallowed path: ${normalized}`);
     }
+    if (!allowed.has(normalized)) errors.push(`server tarball contains disallowed file: ${normalized}`);
   }
-  if (!files.some((file) => String(file).replace(/\\/g, '/') === 'LICENSE')) {
-    errors.push('server tarball is missing LICENSE');
+  for (const required of allowed) {
+    if (!files.some((file) => String(file).replace(/\\/g, '/') === required)) {
+      errors.push(`server tarball is missing ${required}`);
+    }
   }
   return errors;
 }
@@ -260,8 +266,16 @@ export function validateHelperPackage(manifest, target, version, files = []) {
     errors.push(`helper package cpu must be [${target.arch}]`);
   }
   const expectedBinary = `bin/${target.exe}`;
-  if (!files.some((file) => String(file).replace(/\\/g, '/') === expectedBinary)) {
+  const allowed = new Set([expectedBinary, 'LICENSE', 'package.json']);
+  const normalizedFiles = files.map((file) => String(file).replace(/\\/g, '/'));
+  if (!normalizedFiles.includes(expectedBinary)) {
     errors.push(`helper tarball is missing ${expectedBinary}`);
+  }
+  if (!normalizedFiles.includes('LICENSE')) errors.push('helper tarball is missing LICENSE');
+  for (const file of normalizedFiles) {
+    if (!allowed.has(file)) {
+      errors.push(`helper tarball ${target.label} contains disallowed file: ${file}`);
+    }
   }
   return errors;
 }

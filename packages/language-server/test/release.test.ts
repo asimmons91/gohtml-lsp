@@ -69,23 +69,40 @@ test('package validation rejects bundled helpers, wrong metadata, and missing pl
     /must not bundle platform helper.*bin\/linux-x64\/gohtml-go-helper[\s\S]*source maps.*dist\/cli\.js\.map/,
   );
   assert.match(
+    validateServerPackage(serverManifest, version, ['LICENSE', 'README.md', 'package.json', 'dist/cli.js', 'test/evil.js']).join('\n'),
+    /disallowed file: test\/evil\.js/,
+  );
+  assert.match(
+    validateServerPackage({ ...serverManifest, bin: { 'gohtml-lsp': 'dist/other.js' } }, version, ['LICENSE', 'README.md', 'package.json', 'dist/cli.js']).join('\n'),
+    /bin\.gohtml-lsp must be dist\/cli\.js/,
+  );
+  assert.match(
     validateServerPackage({ ...serverManifest, version: wrongVersion }, version, ['LICENSE']).join('\n'),
     new RegExp(`server package version must be ${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
   );
 
   const linux = TARGETS.find((target) => target.label === 'linux-x64')!;
   const helperManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', 'platform-linux-x64', 'package.json'), 'utf8'));
-  assert.deepEqual(validateHelperPackage(helperManifest, linux, version, ['bin/gohtml-go-helper', 'LICENSE', 'package.json']), []);
+  const validHelperFiles = ['bin/gohtml-go-helper', 'LICENSE', 'package.json'];
+  assert.deepEqual(validateHelperPackage(helperManifest, linux, version, validHelperFiles), []);
   assert.match(
     validateHelperPackage(helperManifest, linux, version, ['LICENSE', 'package.json']).join('\n'),
     /missing bin\/gohtml-go-helper/,
   );
   assert.match(
-    validateHelperPackage({ ...helperManifest, cpu: ['arm64'] }, linux, version, ['bin/gohtml-go-helper']).join('\n'),
+    validateHelperPackage(helperManifest, linux, version, ['bin/gohtml-go-helper', 'package.json']).join('\n'),
+    /missing LICENSE/,
+  );
+  assert.match(
+    validateHelperPackage(helperManifest, linux, version, [...validHelperFiles, 'test/evil.js']).join('\n'),
+    /contains disallowed file: test\/evil\.js/,
+  );
+  assert.match(
+    validateHelperPackage({ ...helperManifest, cpu: ['arm64'] }, linux, version, validHelperFiles).join('\n'),
     /cpu must be \[x64\]/,
   );
   assert.match(
-    validateHelperPackage({ ...helperManifest, name: '@gohtml/helper-linux-arm64' }, linux, version, ['bin/gohtml-go-helper']).join('\n'),
+    validateHelperPackage({ ...helperManifest, name: '@gohtml/helper-linux-arm64' }, linux, version, validHelperFiles).join('\n'),
     /name must be @gohtml\/helper-linux-x64/,
   );
 });
@@ -157,6 +174,19 @@ test('SBOM, license inventory, notices, and release notes cover all shipped runt
   const missingEdge = structuredClone(sbom);
   missingEdge.dependencies[0].dependsOn.pop();
   assert.match(validateSbom(missingEdge, version, inventory).join('\n'), /root dependency list missing component bom-ref/);
+  const purlTampered = structuredClone(sbom);
+  purlTampered.components[0].purl = 'pkg:npm/evil@9.9.9';
+  assert.match(validateSbom(purlTampered, version, inventory).join('\n'), /purl must be/);
+  const licenseTampered = structuredClone(sbom);
+  licenseTampered.components[0].licenses = [{ license: { id: 'GPL-3.0-only' } }];
+  assert.match(validateSbom(licenseTampered, version, inventory).join('\n'), /invalid\/empty license/);
+  const hashTampered = structuredClone(sbom);
+  const hashed = hashTampered.components.find((component) => Array.isArray(component.hashes) && component.hashes.length > 0)!;
+  hashed.hashes[0].content = '00';
+  assert.match(validateSbom(hashTampered, version, inventory).join('\n'), /hashes do not match inventory/);
+  const metadataTampered = structuredClone(sbom);
+  metadataTampered.metadata.component.licenses = [{ license: { id: 'Apache-2.0' } }];
+  assert.match(validateSbom(metadataTampered, version, inventory).join('\n'), /metadata\.component license must be MIT/);
 
   const notes = generateReleaseNotes(version, { repository: 'example/repo', changes: '- fix: test release notes' });
   assert.deepEqual(validateReleaseNotes(notes, version), []);
@@ -187,6 +217,9 @@ test('V1 documentation reflects GitHub-Releases-only distribution, migration, ma
   assert.match(compatibility, /1\.25.?1\.27/);
   assert.match(compatibility, /0\.11.?0\.13/);
   assert.match(compatibility, /go -C gohelper install \.\/cmd\/gohtml-go-helper/);
+  const roadmap = fs.readFileSync(path.join(ROOT, 'docs', 'roadmap.md'), 'utf8');
+  assert.ok(!/templateExtensions = \[\]/.test(roadmap), 'roadmap must not recommend clearing gohtml-lsp templateExtensions for gopls');
+  assert.match(fs.readFileSync(path.join(ROOT, 'docs', 'release-checklist.md'), 'utf8'), /perf:measure/);
   assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'release-checklist.md')));
   assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'known-limitations.md')));
   assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'release-notes-template.md')));
@@ -196,17 +229,26 @@ test('V1 documentation reflects GitHub-Releases-only distribution, migration, ma
 test('release and CI workflows enforce RC/version gates, draft atomic publication, least privilege, checksums, attestations, and corpus/perf checks', () => {
   const release = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'release.yml'), 'utf8');
   assert.ok(!/npm publish|npm\s+publish/.test(release), 'release workflow must not publish to npm');
-  assert.match(release, /requires a published v\$\{base\}-rc/);
+  assert.match(release, /requires a verified passing v\$\{base\}-rc/);
   assert.match(release, /actions\/attest@v4/);
   assert.match(release, /--draft/);
+  assert.match(release, /CREATED=1/);
+  assert.match(release, /gh release edit "\$TAG" --draft=false --prerelease/);
   assert.match(release, /gh release edit "\$TAG" --draft=false/);
   assert.match(release, /gh release upload/);
   assert.match(release, /gh release download/);
   assert.match(release, /sha256sum -c SHA256SUMS/);
   assert.match(release, /gh attestation verify/);
+  assert.match(release, /--signer-workflow/);
+  assert.match(release, /--source-ref/);
   assert.match(release, /persist-credentials: false/);
   assert.match(release, /merge-base --is-ancestor/);
   assert.match(release, /verify-release-tag\.mjs/);
+  assert.match(release, /all_releases=\$\(gh api/);
+  assert.match(release, /clean-install canonical/);
+  assert.match(release, /npm run verify:release/);
+  assert.equal((release.match(/uses: actions\/checkout@v4/g) ?? []).length, 4);
+  assert.equal((release.match(/persist-credentials: false/g) ?? []).length, 4);
 
   const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   assert.match(ci, /clean-install/);

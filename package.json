@@ -27,6 +27,7 @@
     "test:pack": "npm run pack:preview && tsx scripts/verify-pack.ts",
     "pack:release": "npm run build && node scripts/build-platform-packages.mjs --all && node scripts/pack-release.mjs",
     "test:release": "npm run pack:release && tsx scripts/verify-release.ts",
+    "verify:release": "tsx scripts/verify-release.ts",
     "version:set": "node scripts/set-version.mjs",
     "generate:sbom": "node scripts/generate-sbom.mjs",
     "generate:notices": "node scripts/generate-notices.mjs",

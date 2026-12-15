@@ -13,6 +13,22 @@ local function version_lt(a, b)
   return a.patch < b.patch
 end
 
+function M._handshake_items(helper, ok, shell_error, output)
+  local items = {}
+  if ok and shell_error == 0 and tostring(output):find('"protocolVersion"', 1, true) then
+    table.insert(items, { level = 'ok', msg = 'Go helper handshake succeeded: ' .. helper })
+    local version = tostring(output):match('"escapeForkVersion":"([^"]+)"')
+    if version and version ~= '' then
+      table.insert(items, { level = 'ok', msg = 'Escaping fork available (' .. version .. ')' })
+    else
+      table.insert(items, { level = 'warn', msg = 'Escaping fork version not reported by helper', detail = 'Update the Go helper for contextual escaping diagnostics' })
+    end
+  else
+    table.insert(items, { level = 'error', msg = 'Go helper failed initialize handshake: ' .. helper, detail = tostring(output):sub(1, 300) })
+  end
+  return items
+end
+
 -- Returns the compatibility health item for a toolchain version string.
 function M._version_item(kind, raw)
   local parsed = parse_version(raw)
@@ -91,6 +107,19 @@ local function is_js_entry(value)
   return type(value) == 'string' and (value:match('%.js$') or value:match('%.mjs$') or value:match('%.cjs$')) ~= nil
 end
 
+local function find_installed_server_entry(start_dir)
+  if not start_dir or start_dir == '' then return nil end
+  local dir = start_dir
+  for _ = 1, 8 do
+    local candidate = dir .. '/node_modules/@gohtml/language-server/dist/cli.js'
+    if vim.fn.filereadable(candidate) == 1 then return candidate end
+    local parent = vim.fs.dirname(dir)
+    if parent == dir then break end
+    dir = parent
+  end
+  return nil
+end
+
 local function find_server_js_entry(cmd)
   if not cmd or #cmd == 0 then return nil end
   for _, arg in ipairs(cmd) do
@@ -102,7 +131,24 @@ local function find_server_js_entry(cmd)
   if resolved ~= '' then
     local real = (vim.uv and vim.uv.fs_realpath and vim.uv.fs_realpath(resolved)) or vim.fn.resolve(resolved)
     if is_js_entry(real) then return real end
+    local shim_dir = vim.fs.dirname(resolved)
+    local installed = find_installed_server_entry(shim_dir)
+    if installed then return installed end
+    local file = io.open(resolved, 'r')
+    if file then
+      local content = file:read(4096) or ''
+      file:close()
+      local token = content:match('([%w%._/\\:-]+%.js)')
+      if token then
+        token = token:gsub('%%~dp0', ''):gsub('^"', ''):gsub('"$', '')
+        if vim.fn.filereadable(token) == 1 then return token end
+        local joined = shim_dir .. '/' .. token
+        if vim.fn.filereadable(joined) == 1 then return joined end
+      end
+    end
   end
+  local cwd_entry = find_installed_server_entry(vim.fn.getcwd())
+  if cwd_entry then return cwd_entry end
   return nil
 end
 
@@ -287,16 +333,8 @@ function M.run(overrides)
   else
     local req = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"0.3.0"}}\n'
     local ok, output = pcall(vim.fn.system, { helper }, req)
-    if ok and vim.v.shell_error == 0 and tostring(output):find('"protocolVersion"', 1, true) then
-      add('ok', 'Go helper handshake succeeded: ' .. helper)
-      local version = tostring(output):match('"escapeForkVersion":"([^"]+)"')
-      if version and version ~= '' then
-        add('ok', 'Escaping fork available (' .. version .. ')')
-      else
-        add('warn', 'Escaping fork version not reported by helper', 'Update the Go helper for contextual escaping diagnostics')
-      end
-    else
-      add('error', 'Go helper failed initialize handshake: ' .. helper, tostring(output):sub(1, 300))
+    for _, item in ipairs(M._handshake_items(helper, ok, vim.v.shell_error, output)) do
+      add(item.level, item.msg, item.detail)
     end
   end
 

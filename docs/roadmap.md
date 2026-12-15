@@ -231,7 +231,7 @@ For a solo side project these are areas of the codebase, not independent workstr
 | Large-module first-completion load is unusably slow | Phase 1 entry blocker | Scoped package loading, caching, and bounded partial results before Phase 1 is called usable. |
 | Escaping fork drifts from Go releases | Phase 2 | Isolate `internal/escape`; pin supported Go versions; differential corpus in CI; BSD notices; treat new Go releases as test triggers. |
 | Install complexity (Node + helper + gopls) | Phase 1 and Phase 3 | GitHub Releases-only server and platform helper tarballs; `go install` fallback; manual Neovim setup docs; `:checkhealth`; clear degradation when Go/gopls is missing. |
-| gopls remains attached to template buffers and duplicates diagnostics | Phase 1 | Document excluding template filetypes from gopls; keep `templateExtensions = []`; formatter filter; health check warning. |
+| gopls remains attached to template buffers and duplicates diagnostics | Phase 1 | Document configuring gopls `filetypes` without `gotmpl`/`template`; formatter filter; health check warning. Do not clear gohtml-lsp's own `templateExtensions`. |
 | Untrusted workspace executes code | All phases | Never execute templates; pin TypeScript/tsserver; no project-local binaries by default; workspace-trust guidance. |
 
 ---
