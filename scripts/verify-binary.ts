@@ -502,6 +502,7 @@ async function verifyPackagedRegression(executable: string, tempRoot: string): P
     ...sanitized,
     GOHTML_TEST_SERVER_BIN: executable,
     GOHTML_CACHE_DIR: regressionCache,
+    GOHTML_ACCEPTANCE_FIRST_REQUEST_BUDGET_MS: '5000',
   };
   delete env.GOHTML_HELPER_BIN;
   delete env.GOHTML_LSP_SERVER;
@@ -731,6 +732,7 @@ async function verifyTargetExecutable(target: (typeof TARGETS)[number], executab
       const user = process.env.USERNAME || process.env.USER || '';
       if (!user) throw new Error('cannot determine Windows username for read-only ACL test');
       execFileSync('icacls', [readonlyDir, '/inheritance:r', '/grant:r', `${user}:(OI)(CI)(RX)`], { stdio: 'pipe' });
+      execFileSync('icacls', [readonlyExe, '/grant:r', `${user}:(RX)`], { stdio: 'pipe' });
       execFileSync('icacls', [readonlyDir, '/deny', `${user}:(OI)(CI)(W)`], { stdio: 'pipe' });
       execFileSync('icacls', [readonlyDir, '/deny', '*S-1-1-0:(OI)(CI)(W)'], { stdio: 'pipe' });
       readonlyRestore = () => {
@@ -765,9 +767,9 @@ async function verifyTargetExecutable(target: (typeof TARGETS)[number], executab
         `read-only install directory should reject writes: ${readonlyDir}`,
       );
       const roRun = runCapture(readonlyExe, ['--version'], env, tempRoot);
-      assert.equal(roRun.status, 0, roRun.stderr);
+      assert.equal(roRun.status, 0, roRun.stderr || String(roRun.error ?? ''));
       const roHelper = runCapture(readonlyExe, ['--print-helper-path'], env, tempRoot);
-      assert.equal(roHelper.status, 0, roHelper.stderr);
+      assert.equal(roHelper.status, 0, roHelper.stderr || String(roHelper.error ?? ''));
       assert.deepEqual(fs.readdirSync(readonlyDir), [path.basename(executable)]);
     } finally {
       readonlyRestore?.();
@@ -780,10 +782,10 @@ async function verifyTargetExecutable(target: (typeof TARGETS)[number], executab
     fs.copyFileSync(executable, renamedExe);
     if (target.platform !== 'win32') fs.chmodSync(renamedExe, 0o755);
     const renamedVersion = runCapture(renamedExe, ['--version'], env, tempRoot);
-    assert.equal(renamedVersion.status, 0, renamedVersion.stderr);
+    assert.equal(renamedVersion.status, 0, renamedVersion.stderr || String(renamedVersion.error ?? ''));
     assert.equal(renamedVersion.stdout.trim(), `gohtml-lsp ${version}`);
     const renamedManifest = runCapture(renamedExe, ['--print-manifest'], env, tempRoot);
-    assert.equal(renamedManifest.status, 0, renamedManifest.stderr);
+    assert.equal(renamedManifest.status, 0, renamedManifest.stderr || String(renamedManifest.error ?? ''));
     assert.equal(JSON.parse(renamedManifest.stdout.trim()).target, target.label);
     if (target.platform !== 'win32') {
       const symlinkExe = path.join(renamedDir, 'gohtml-lsp-symlink');

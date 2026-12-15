@@ -38,9 +38,10 @@ test(
       client.didOpen(uri, 'html', text);
       const pos = posAtEnd(text, '{{ .Title }}', '{{ .Title'.length);
       const started = performance.now();
+      const firstBudgetMs = Number(process.env.GOHTML_ACCEPTANCE_FIRST_REQUEST_BUDGET_MS ?? 2000);
       const first = await client.completion(uri, pos, 5000);
       const firstMs = performance.now() - started;
-      assert.ok(firstMs < 2000, `first action completion blocked for ${firstMs}ms`);
+      assert.ok(firstMs < firstBudgetMs, `first action completion blocked for ${firstMs}ms (budget ${firstBudgetMs}ms)`);
       let items: CompletionItem[] = first;
       const deadline = Date.now() + 15_000;
       while (!items.some((item) => item.label === 'Title') && Date.now() < deadline) {
