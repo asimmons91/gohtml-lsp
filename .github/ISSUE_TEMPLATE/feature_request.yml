@@ -1,0 +1,38 @@
+name: Feature request
+description: Suggest a new capability or improvement for gohtml-lsp
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What template workflow or limitation are you trying to address?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the desired behavior and an example template/project if applicable
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Existing config overrides or workarounds you tried
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS/arch, Node, Go, Neovim, and gohtml-lsp version
+      placeholder: Linux x64, Node 26.13.1, Go 1.27.4, Neovim 0.13.0, gohtml-lsp 1.0.0
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I reviewed the known limitations and phase requirements docs.
+          required: true

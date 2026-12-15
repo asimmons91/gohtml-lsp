@@ -1,0 +1,93 @@
+name: Bug report
+description: Report a crash, incorrect result, failed install, or regression
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Include enough detail to reproduce it without sharing secrets or private source code.
+  - type: input
+    id: os_arch
+    attributes:
+      label: Operating system and architecture
+      description: For example Linux x64, macOS arm64, Windows x64
+      placeholder: Linux x64
+    validations:
+      required: true
+  - type: input
+    id: node_version
+    attributes:
+      label: Node version
+      description: Output of `node --version`
+      placeholder: v26.13.1
+    validations:
+      required: true
+  - type: input
+    id: go_version
+    attributes:
+      label: Go version
+      description: Output of `go version`
+      placeholder: go version go1.27.4 linux/amd64
+    validations:
+      required: true
+  - type: input
+    id: neovim_version
+    attributes:
+      label: Neovim version
+      description: Output of `nvim --version`
+      placeholder: NVIM v0.13.0
+    validations:
+      required: true
+  - type: input
+    id: gopls_version
+    attributes:
+      label: gopls version
+      description: Output of `gopls version` (or "not installed")
+      placeholder: gopls v0.25.0
+  - type: dropdown
+    id: install_method
+    attributes:
+      label: Installation method
+      options:
+        - GitHub Release tarball (server + matching helper tarball)
+        - GitHub Release tarball + go install helper fallback
+        - Source checkout / local development
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: gohtml-lsp version
+      description: Output of `gohtml-lsp --version`
+      placeholder: gohtml-lsp 1.0.0
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Relevant config
+      description: Paste `.gohtml-lsp.json` and any relevant Neovim setup (redact secrets)
+      render: json
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: Minimal Go/template files, steps, and expected versus actual behavior
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Logs and diagnostics
+      description: Output of `:checkhealth gohtml_lsp`, server stderr/logs, and diagnostics (redact secrets)
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and the known limitations documentation.
+          required: true

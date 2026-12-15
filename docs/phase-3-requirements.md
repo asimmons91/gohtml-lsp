@@ -1,6 +1,6 @@
 # Phase 3 Requirements — V1 Release Hardening
 
-- **Status:** Requirements defined — release-hardening implementation pending
+- **Status:** Implemented — release-hardening tooling/docs complete; RC/final release validation pending
 - **Date:** 2026-12-15
 - **Parent roadmap:** [High-Level Roadmap to V1](roadmap.md)
 - **Phase 2 baseline:** [Phase 2 Requirements](phase-2-requirements.md) and [Phase 2 Report](phase-2-report.md)
