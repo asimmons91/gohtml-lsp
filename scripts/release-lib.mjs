@@ -257,7 +257,7 @@ export function validateServerPackage(manifest, version, files = []) {
       errors.push(`server package optionalDependencies.${dep} must be ${version}`);
     }
   }
-  const allowed = new Set(['LICENSE', 'README.md', 'package.json', 'dist/cli.js']);
+  const allowed = new Set(['README.md', 'package.json', 'dist/cli.js']);
   for (const file of files) {
     const normalized = String(file).replace(/\\/g, '/');
     if (normalized === 'bin' || normalized.startsWith('bin/')) {
@@ -291,12 +291,11 @@ export function validateHelperPackage(manifest, target, version, files = []) {
     errors.push(`helper package cpu must be [${target.arch}]`);
   }
   const expectedBinary = `bin/${target.exe}`;
-  const allowed = new Set([expectedBinary, 'LICENSE', 'package.json']);
+  const allowed = new Set([expectedBinary, 'package.json']);
   const normalizedFiles = files.map((file) => String(file).replace(/\\/g, '/'));
   if (!normalizedFiles.includes(expectedBinary)) {
     errors.push(`helper tarball is missing ${expectedBinary}`);
   }
-  if (!normalizedFiles.includes('LICENSE')) errors.push('helper tarball is missing LICENSE');
   for (const file of normalizedFiles) {
     if (!allowed.has(file)) {
       errors.push(`helper tarball ${target.label} contains disallowed file: ${file}`);

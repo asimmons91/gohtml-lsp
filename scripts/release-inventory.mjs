@@ -233,7 +233,7 @@ export function collectProjectPackages(version) {
       license: 'MIT',
       purl: `pkg:generic/gohtml-lsp-neovim-plugin@${version}`,
       bomRef: `pkg:generic/gohtml-lsp-neovim-plugin@${version}`,
-      licenseFile: 'packages/nvim/LICENSE',
+      licenseFile: 'LICENSE',
       licenseTextSource: 'source-file',
       licenseText: rootLicense,
     },

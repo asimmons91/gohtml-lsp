@@ -71,35 +71,31 @@ test('package validation rejects bundled helpers, wrong metadata, and missing pl
   const version = assertManifests();
   const wrongVersion = version === '0.1.0' ? '0.2.0' : '0.1.0';
   const serverManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', 'language-server', 'package.json'), 'utf8'));
-  assert.deepEqual(validateServerPackage(serverManifest, version, ['LICENSE', 'README.md', 'package.json', 'dist/cli.js']), []);
+  assert.deepEqual(validateServerPackage(serverManifest, version, ['README.md', 'package.json', 'dist/cli.js']), []);
   assert.match(
-    validateServerPackage(serverManifest, version, ['LICENSE', 'bin/linux-x64/gohtml-go-helper', 'dist/cli.js.map']).join('\n'),
+    validateServerPackage(serverManifest, version, ['bin/linux-x64/gohtml-go-helper', 'dist/cli.js.map']).join('\n'),
     /must not bundle platform helper.*bin\/linux-x64\/gohtml-go-helper[\s\S]*source maps.*dist\/cli\.js\.map/,
   );
   assert.match(
-    validateServerPackage(serverManifest, version, ['LICENSE', 'README.md', 'package.json', 'dist/cli.js', 'test/evil.js']).join('\n'),
+    validateServerPackage(serverManifest, version, ['README.md', 'package.json', 'dist/cli.js', 'test/evil.js']).join('\n'),
     /disallowed file: test\/evil\.js/,
   );
   assert.match(
-    validateServerPackage({ ...serverManifest, bin: { 'gohtml-lsp': 'dist/other.js' } }, version, ['LICENSE', 'README.md', 'package.json', 'dist/cli.js']).join('\n'),
+    validateServerPackage({ ...serverManifest, bin: { 'gohtml-lsp': 'dist/other.js' } }, version, ['README.md', 'package.json', 'dist/cli.js']).join('\n'),
     /bin\.gohtml-lsp must be dist\/cli\.js/,
   );
   assert.match(
-    validateServerPackage({ ...serverManifest, version: wrongVersion }, version, ['LICENSE', 'README.md', 'package.json', 'dist/cli.js']).join('\n'),
+    validateServerPackage({ ...serverManifest, version: wrongVersion }, version, ['README.md', 'package.json', 'dist/cli.js']).join('\n'),
     new RegExp(`server package version must be ${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
   );
 
   const linux = TARGETS.find((target) => target.label === 'linux-x64')!;
   const helperManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', 'platform-linux-x64', 'package.json'), 'utf8'));
-  const validHelperFiles = ['bin/gohtml-go-helper', 'LICENSE', 'package.json'];
+  const validHelperFiles = ['bin/gohtml-go-helper', 'package.json'];
   assert.deepEqual(validateHelperPackage(helperManifest, linux, version, validHelperFiles), []);
   assert.match(
-    validateHelperPackage(helperManifest, linux, version, ['LICENSE', 'package.json']).join('\n'),
+    validateHelperPackage(helperManifest, linux, version, ['package.json']).join('\n'),
     /missing bin\/gohtml-go-helper/,
-  );
-  assert.match(
-    validateHelperPackage(helperManifest, linux, version, ['bin/gohtml-go-helper', 'package.json']).join('\n'),
-    /missing LICENSE/,
   );
   assert.match(
     validateHelperPackage(helperManifest, linux, version, [...validHelperFiles, 'test/evil.js']).join('\n'),
@@ -254,9 +250,15 @@ test('V1.1 documentation reflects single-binary distribution, plugin extraction,
   assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'known-limitations.md')));
   assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'release-notes-template.md')));
   assert.ok(fs.existsSync(path.join(ROOT, 'LICENSE')));
-  assert.ok(fs.existsSync(path.join(ROOT, 'packages', 'nvim', 'LICENSE')));
-  assert.ok(fs.existsSync(path.join(ROOT, 'packages', 'protocol', 'LICENSE')));
   assert.ok(fs.existsSync(path.join(ROOT, 'licenses', 'node', 'LICENSE')));
+  for (const duplicate of [
+    path.join('packages', 'language-server', 'LICENSE'),
+    path.join('packages', 'nvim', 'LICENSE'),
+    path.join('packages', 'protocol', 'LICENSE'),
+    ...TARGETS.map((target) => path.join('packages', `platform-${target.label}`, 'LICENSE')),
+  ]) {
+    assert.ok(!fs.existsSync(path.join(ROOT, duplicate)), `duplicate package LICENSE should be removed: ${duplicate}`);
+  }
 });
 
 test('binary release and CI workflows enforce build matrix, canonical clean-install, signing, checksums, attestations, and RC gates', () => {

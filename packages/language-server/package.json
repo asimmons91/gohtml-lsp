@@ -14,8 +14,7 @@
     "dist",
     "bin",
     "README.md",
-    "package.json",
-    "LICENSE"
+    "package.json"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",

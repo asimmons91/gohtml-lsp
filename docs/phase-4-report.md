@@ -19,7 +19,7 @@ Phase 4 implements the V1.1 single-binary distribution path on top of the V1 fea
 - Updated release automation and docs for the V1.1 asset contract: six executables (`gohtml-lsp-<version>-<target>[.exe]`) replacing V1 tarballs, `SHA256SUMS`, CycloneDX SBOM including Node runtime/npm/Go/escaping fork/plugin, notices including Node.js license/third-party texts, and binary release notes.
 - Added `scripts/verify-binary.ts` and `test:binary` covering manifest/version/help/plugin extraction/idempotence/conflicts, helper cache/corruption/concurrency/read-only install/no-Node environment, LSP template/CSS/TypeScript smoke, headless Neovim smoke with extracted plugin and packaged executable, helper-extraction-failure degradation, macOS signature checks, and complete release metadata/checksum/SBOM/notices/release-notes validation.
 - Updated CI/release workflows: native six-runner binary build matrix, canonical artifact finalize job, canonical-binary six-target clean-install matrix with Node/npm absent and Go/Neovim present, macOS ad-hoc signing/verification, provenance attestations, draft atomic publication, and post-publish checksum/attestation/asset verification; V1 tarball release path retired.
-- Added MIT LICENSE copies for `packages/nvim`, `packages/protocol` (root/server/platform LICENSE files already existed), and pinned Node.js license text at `licenses/node/LICENSE`. MIT is compatible with this project's dependencies (MIT/ISC/Apache-2.0/BSD-3-Clause; embedded Node.js MIT + notices; Go escaping fork BSD-3-Clause).
+- Project license is MIT at the root `LICENSE` (duplicate package-level LICENSE copies removed to keep a single project license file); pinned Node.js license text is at `licenses/node/LICENSE` for embedded-runtime notice/SBOM compliance. MIT is compatible with this project's dependencies (MIT/ISC/Apache-2.0/BSD-3-Clause; embedded Node.js MIT + notices; Go escaping fork BSD-3-Clause).
 
 ## 2. Implementation map
 
@@ -29,7 +29,7 @@ Phase 4 implements the V1.1 single-binary distribution path on top of the V1 fea
 | Binary verification | `scripts/verify-binary.ts`, `packages/language-server/test/neovim/release_smoke.lua` |
 | Embedded runtime/cache/plugin extraction | `packages/language-server/src/runtime.ts`, `packages/language-server/src/paths.ts`, `packages/language-server/src/cli.ts`, `packages/language-server/src/config/index.ts` |
 | Neovim health for packaged executable | `packages/nvim/lua/gohtml_lsp/health.lua` |
-| Release metadata/licensing | `scripts/release-inventory.mjs`, `scripts/generate-notices.mjs`, `scripts/generate-sbom.mjs`, `scripts/generate-release-notes.mjs`, `licenses/node/LICENSE`, `packages/nvim/LICENSE`, `packages/protocol/LICENSE` |
+| Release metadata/licensing | `scripts/release-inventory.mjs`, `scripts/generate-notices.mjs`, `scripts/generate-sbom.mjs`, `scripts/generate-release-notes.mjs`, `LICENSE`, `licenses/node/LICENSE` |
 | Workflows | `.github/workflows/ci.yml`, `.github/workflows/release.yml` |
 | Docs | `packages/language-server/README.md`, `docs/compatibility.md`, `docs/known-limitations.md`, `docs/release-checklist.md`, `docs/release-notes-template.md`, `docs/adr/0003-single-binary-distribution.md`, `.github/ISSUE_TEMPLATE/` |
 

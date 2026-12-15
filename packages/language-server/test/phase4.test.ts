@@ -12,7 +12,7 @@ test('Phase 4 embedded plugin extraction is fresh, idempotent, conflict-safe, an
     assert.ok(files.includes('plugin/gohtml.lua'));
     assert.ok(files.includes('lua/gohtml/init.lua'));
     assert.ok(files.includes('lua/gohtml_lsp/health.lua'));
-    assert.ok(files.includes('LICENSE'));
+    assert.ok(!files.includes('LICENSE'));
 
     const first = extractEmbeddedPlugin(dir);
     assert.equal(first.extracted.length, files.length);
