@@ -2,7 +2,7 @@
 
 gohtml-lsp is licensed under the MIT License. The repository `LICENSE` file is also embedded in each standalone executable and extracted alongside the Neovim plugin.
 
-Release version: 1.1.0
+Release version: 1.1.0-rc.1
 
 ## Project license (MIT)
 
@@ -34,20 +34,20 @@ SOFTWARE.
 
 | Package | Version | License |
 |---|---|---|
-| `@gohtml/helper-darwin-arm64` | 1.1.0 | MIT |
-| `@gohtml/helper-darwin-x64` | 1.1.0 | MIT |
-| `@gohtml/helper-linux-arm64` | 1.1.0 | MIT |
-| `@gohtml/helper-linux-x64` | 1.1.0 | MIT |
-| `@gohtml/helper-win32-arm64` | 1.1.0 | MIT |
-| `@gohtml/helper-win32-x64` | 1.1.0 | MIT |
-| `@gohtml/language-server` | 1.1.0 | MIT |
+| `@gohtml/helper-darwin-arm64` | 1.1.0-rc.1 | MIT |
+| `@gohtml/helper-darwin-x64` | 1.1.0-rc.1 | MIT |
+| `@gohtml/helper-linux-arm64` | 1.1.0-rc.1 | MIT |
+| `@gohtml/helper-linux-x64` | 1.1.0-rc.1 | MIT |
+| `@gohtml/helper-win32-arm64` | 1.1.0-rc.1 | MIT |
+| `@gohtml/helper-win32-x64` | 1.1.0-rc.1 | MIT |
+| `@gohtml/language-server` | 1.1.0-rc.1 | MIT |
 | `@volar/language-core` | 2.4.33 | MIT |
 | `@volar/language-server` | 2.4.33 | MIT |
 | `@volar/language-service` | 2.4.33 | MIT |
 | `@volar/source-map` | 2.4.33 | MIT |
 | `@volar/typescript` | 2.4.33 | MIT |
 | `@vscode/l10n` | 0.0.18 | MIT |
-| `gohtml-lsp-neovim-plugin` | 1.1.0 | MIT |
+| `gohtml-lsp-neovim-plugin` | 1.1.0-rc.1 | MIT |
 | `path-browserify` | 1.0.1 | MIT |
 | `request-light` | 0.7.0 | MIT |
 | `semver` | 7.8.6 | ISC |
@@ -71,7 +71,7 @@ SOFTWARE.
 
 ### npm package license texts and attributions
 
-#### @gohtml/helper-darwin-arm64@1.1.0 (MIT)
+#### @gohtml/helper-darwin-arm64@1.1.0-rc.1 (MIT)
 
 ```text
 MIT License
@@ -97,7 +97,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### @gohtml/helper-darwin-x64@1.1.0 (MIT)
+#### @gohtml/helper-darwin-x64@1.1.0-rc.1 (MIT)
 
 ```text
 MIT License
@@ -123,7 +123,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### @gohtml/helper-linux-arm64@1.1.0 (MIT)
+#### @gohtml/helper-linux-arm64@1.1.0-rc.1 (MIT)
 
 ```text
 MIT License
@@ -149,7 +149,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### @gohtml/helper-linux-x64@1.1.0 (MIT)
+#### @gohtml/helper-linux-x64@1.1.0-rc.1 (MIT)
 
 ```text
 MIT License
@@ -175,7 +175,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### @gohtml/helper-win32-arm64@1.1.0 (MIT)
+#### @gohtml/helper-win32-arm64@1.1.0-rc.1 (MIT)
 
 ```text
 MIT License
@@ -201,7 +201,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### @gohtml/helper-win32-x64@1.1.0 (MIT)
+#### @gohtml/helper-win32-x64@1.1.0-rc.1 (MIT)
 
 ```text
 MIT License
@@ -227,7 +227,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### @gohtml/language-server@1.1.0 (MIT)
+#### @gohtml/language-server@1.1.0-rc.1 (MIT)
 
 ```text
 MIT License
@@ -253,7 +253,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### gohtml-lsp-neovim-plugin@1.1.0 (MIT)
+#### gohtml-lsp-neovim-plugin@1.1.0-rc.1 (MIT)
 
 ```text
 MIT License

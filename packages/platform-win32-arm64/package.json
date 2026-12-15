@@ -1,6 +1,6 @@
 {
   "name": "@gohtml/helper-win32-arm64",
-  "version": "1.1.0",
+  "version": "1.1.0-rc.1",
   "description": "Native Go helper binary for gohtml-lsp (win32-arm64)",
   "license": "MIT",
   "os": [
