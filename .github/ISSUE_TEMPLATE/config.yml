@@ -1,8 +1,14 @@
 blank_issues_enabled: false
 contact_links:
   - name: Installation and Neovim setup
-    url: https://github.com/asimmons91/gohtml-lsp/blob/main/packages/language-server/README.md
+    url: https://github.com/asimmons91/gohtml-lsp/blob/main/docs/install.md
     about: Read the GitHub Releases-only installation and manual Neovim setup docs.
+  - name: Configuration reference
+    url: https://github.com/asimmons91/gohtml-lsp/blob/main/docs/configuration.md
+    about: Review project config, adapters, template sets, delimiters, TypeScript, formatting, and helper options.
+  - name: Troubleshooting
+    url: https://github.com/asimmons91/gohtml-lsp/blob/main/docs/troubleshooting.md
+    about: Check health, helper/cache, Go/gopls, formatting, and platform signing fixes.
   - name: Compatibility matrix
     url: https://github.com/asimmons91/gohtml-lsp/blob/main/docs/compatibility.md
     about: Check supported OS/arch, Node, Go, Neovim, and gopls expectations.

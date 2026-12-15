@@ -34,5 +34,5 @@ body:
     attributes:
       label: Checks
       options:
-        - label: I reviewed the known limitations and phase requirements docs.
+        - label: I reviewed the user docs and known limitations.
           required: true

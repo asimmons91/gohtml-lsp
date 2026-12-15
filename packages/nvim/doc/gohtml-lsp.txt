@@ -1,0 +1,179 @@
+*gohtml-lsp.txt*  Neovim plugin for gohtml-lsp
+
+==============================================================================
+CONTENTS                                              *gohtml-lsp-contents*
+
+1. Introduction ............................ |gohtml-lsp-introduction|
+2. Setup ................................... |gohtml-lsp-setup|
+3. Options ................................. |gohtml-lsp-options|
+4. Commands ................................ |gohtml-lsp-commands|
+5. Health .................................. |gohtml-lsp-health|
+6. Filetypes and .html opt-in .............. |gohtml-lsp-filetypes|
+7. Formatting .............................. |gohtml-lsp-formatting|
+8. gopls coexistence ....................... |gohtml-lsp-gopls|
+
+==============================================================================
+1. INTRODUCTION                                  *gohtml-lsp-introduction*
+
+This plugin is embedded in each gohtml-lsp V1.1 standalone executable. It
+connects Neovim to the `gohtml-lsp` language server for Go `html/template`
+buffers, providing template intelligence plus embedded HTML, CSS, and
+project-aware TypeScript/JavaScript services.
+
+The plugin requires Neovim 0.11-0.13. It does not require Node or npm; the
+standalone executable embeds the Node runtime, server, Go helper, and this
+plugin tree. Go 1.25-1.27 and `gopls` are expected to be installed separately
+for Go analysis and ordinary `.go` editing.
+
+The plugin never executes templates, never attaches or spawns `gopls`, never
+installs format-on-save, and never edits your Neovim configuration.
+
+==============================================================================
+2. SETUP                                                *gohtml-lsp-setup*
+
+Extract the embedded plugin and configure an absolute path to the executable:
+
+    ./gohtml-lsp-<version>-<target> --extract-plugin ~/.local/share/nvim/gohtml-lsp
+
+Add this to your Neovim configuration:
+
+    vim.opt.runtimepath:prepend(vim.fn.expand('~/.local/share/nvim/gohtml-lsp'))
+
+    require('gohtml').setup({
+      cmd = { '/absolute/path/to/gohtml-lsp-<version>-<target>', '--stdio' },
+    })
+
+On Windows, use forward slashes or escaped backslashes in Lua paths:
+
+    vim.opt.runtimepath:prepend(vim.fn.stdpath('data') .. '/gohtml-lsp')
+
+    require('gohtml').setup({
+      cmd = { 'C:/Tools/gohtml-lsp-<version>-win32-x64.exe', '--stdio' },
+    })
+
+If `cmd` is not set, the plugin uses `$GOHTML_LSP_SERVER` with `--stdio` when
+that variable is set, otherwise `{ 'gohtml-lsp', '--stdio' }`.
+
+Setup registers filetype detection, attaches one `gohtml_lsp` client per
+matching buffer, attaches already-loaded buffers, and defines the commands
+below.
+
+==============================================================================
+3. OPTIONS                                              *gohtml-lsp-options*
+
+`require('gohtml').setup(opts)` accepts a table with these fields:
+
+`cmd`                                                         *gohtml-lsp-cmd*
+    Server command list. Use `{ '/absolute/path/to/gohtml-lsp[.exe]',
+    '--stdio' }` for the standalone executable. Defaults to
+    `$GOHTML_LSP_SERVER` (with `--stdio`) or `gohtml-lsp --stdio`.
+
+`helper_path`                                         *gohtml-lsp-helper_path*
+    Optional helper binary override. Sets `GOHTML_HELPER_BIN` for the server
+    process. Normally leave unset so the embedded helper is extracted and
+    used automatically.
+
+`html`                                                     *gohtml-lsp-html*
+    Boolean, default false. Attach to `.html` buffers. Requires BOTH this
+    option and `".html"` in the project's `.gohtml-lsp.json`
+    `templateExtensions`.
+
+`root_markers`                                     *gohtml-lsp-root_markers*
+    Table of root detection markers, default:
+    `{ 'go.mod', '.gohtml-lsp.json', '.git' }`. Falls back to the file's
+    directory or the current working directory.
+
+`capabilities`                                     *gohtml-lsp-capabilities*
+    Optional LSP client capabilities override.
+
+`init_options`                                     *gohtml-lsp-init_options*
+    Passed as LSP `initializationOptions` (a bare gohtml-lsp config object or
+    `{ gohtml = { ... } }`).
+
+`settings`                                         *gohtml-lsp-settings*
+    Workspace settings used for the `gohtmlLsp` section when the client
+    supports `workspace/configuration`.
+
+==============================================================================
+4. COMMANDS                                            *gohtml-lsp-commands*
+
+`:GohtmlFormat`                                            *:GohtmlFormat*
+    Request formatting from the `gohtml_lsp` client only. Returns no edits
+    unless `format.enabled` is true in `.gohtml-lsp.json`. The plugin does
+    not install format-on-save.
+
+`:GohtmlRename [newName]`                                  *:GohtmlRename*
+    Request LSP rename at the cursor for a template name, lexical variable,
+    or FuncMap function. Go dot fields and cross-file TypeScript symbols are
+    refused/read-only by design.
+
+`:GohtmlCodeAction`                                    *:GohtmlCodeAction*
+    Show quick-fix code actions for the current cursor location (for example,
+    associating an unmatched template file with a template set in
+    `.gohtml-lsp.json`).
+
+==============================================================================
+5. HEALTH                                                *gohtml-lsp-health*
+
+Run `:checkhealth gohtml_lsp` in Neovim. It reports:
+
+- Neovim version compatibility (0.11-0.13)
+- Server command availability and embedded runtime/version/target for
+  packaged executables
+- Node/Go toolchain and `gopls` status
+- Helper selection, embedded extraction path, initialize handshake, and
+  escaping-fork version
+- Embedded TypeScript SDK availability
+- Project config validity (delimiters/adapters), `tsconfig.json` presence
+- gopls-on-template conflicts and current diagnostics transport (pull/push)
+
+If Go or `gopls` is missing, gohtml-lsp degrades with health diagnostics
+rather than downloading or installing them. HTML/CSS/TypeScript and local
+template syntax remain usable when Go semantic analysis degrades.
+
+==============================================================================
+6. FILETYPES AND .HTML OPT-IN                     *gohtml-lsp-filetypes*
+
+The plugin registers `gotmpl` for `.gotmpl`, `.gohtml`, and `.tmpl`.
+`.html` is never enabled automatically.
+
+To opt in to `.html` templates, both opt-ins are required:
+
+1. Add `".html"` to `.gohtml-lsp.json` `templateExtensions`.
+2. Set `html = true` in `require('gohtml').setup({ ... })`.
+
+Keep one `gohtml_lsp` client per template buffer.
+
+==============================================================================
+7. FORMATTING                                        *gohtml-lsp-formatting*
+
+Formatting is opt-in and off by default. Enable it in `.gohtml-lsp.json`:
+
+    {
+      "format": {
+        "enabled": true,
+        "prettier": false,
+        "tabWidth": 2,
+        "useTabs": false
+      }
+    }
+
+Then run `:GohtmlFormat` (or your client's format request). The built-in
+formatter is conservative, preserves template action bytes and raw blocks,
+and returns no edit on parse errors. Optional project-local Prettier
+(`"prettier": true`) formats only action-free `<style>`/`<script>` blocks
+and degrades cleanly when Prettier is missing or fails.
+
+==============================================================================
+8. GOPLS COEXISTENCE                                 *gohtml-lsp-gopls*
+
+`gopls` must remain the language server for ordinary `.go` files only. Keep it
+off template filetypes:
+
+    vim.lsp.config('gopls', { filetypes = { 'go' } })
+
+Do not clear gohtml-lsp's `templateExtensions` to avoid gopls conflicts;
+exclude template filetypes from gopls instead. gohtml-lsp never spawns or
+proxies `gopls`.
+
+vim:tw=78:ts=8:noet:ft=help:norl:
