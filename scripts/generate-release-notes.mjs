@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ROOT, expectedBinaryReleaseAssets, getReleaseVersion, normalizeNewlines, validateVersion } from './release-lib.mjs';
+import { ROOT, VSCODE_MIN_VERSION, VSCODE_TEST_STABLE_VERSION, expectedBinaryReleaseAssets, getReleaseVersion, normalizeNewlines, validateVersion } from './release-lib.mjs';
 import { PINNED_NODE_VERSION } from './node-runtime.mjs';
 
 function git(args, fallback = '') {
@@ -43,11 +43,11 @@ function collectChanges(version, baseOverride) {
   if (!previous) {
     // Do not dump the entire repository history when there is no prior tag;
     // callers can pass an explicit base ref/commit via --base.
-    return '- Initial V1.1 single-binary release.';
+    return '- Initial V1.2 single-binary and VS Code extension release.';
   }
   const range = `${previous}..${target}`;
   const log = git(['log', '--no-merges', '--pretty=format:- %s (%h)', '-n', '200', range]);
-  return log || '- Initial V1.1 single-binary release.';
+  return log || '- Initial V1.2 single-binary and VS Code extension release.';
 }
 
 function assetList(version, repository) {
@@ -60,7 +60,9 @@ function assetList(version, repository) {
         ? 'SBOM (CycloneDX 1.5 JSON)'
         : name === assets.notices
           ? 'Third-party notices'
-          : 'Release executable';
+          : assets.vsixs.includes(name)
+            ? 'VS Code extension (VSIX)'
+            : 'Release executable';
     return `- [\`${name}\`](https://github.com/${repository}/releases/download/${tag}/${name}) — ${label}`;
   }).join('\n');
 }
@@ -103,7 +105,13 @@ export function validateReleaseNotes(content, version) {
     '## Integrity and provenance',
     '## License, SBOM, and notices',
     `gohtml-lsp-${version}-linux-x64`,
+    `gohtml-lsp-${version}-vscode-linux-x64.vsix`,
     `gohtml-lsp-${version}.cdx.json`,
+    'code --install-extension',
+    'Marketplace',
+    'VS Code',
+    VSCODE_MIN_VERSION,
+    VSCODE_TEST_STABLE_VERSION,
     '--extract-plugin',
     'embedded Node.js runtime',
     'XDG_CACHE_HOME/gohtml-lsp',
@@ -114,6 +122,7 @@ export function validateReleaseNotes(content, version) {
     'Gatekeeper',
     'SmartScreen',
     'Project license: MIT',
+    'VS Code extension',
   ];
   for (const needle of required) {
     if (!content.includes(needle)) errors.push(`release notes missing required content: ${needle}`);

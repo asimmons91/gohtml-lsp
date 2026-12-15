@@ -1,4 +1,4 @@
-# Release Checklist — V1.1
+# Release Checklist — V1.1 and V1.2 (Phase 5)
 
 This checklist is gate-driven; there is no fixed release date or soak duration. Complete every applicable item for each `v1.1.0-rc.N` candidate and the final `v1.1.0` release, and record evidence in `docs/phase-4-report.md`.
 
@@ -41,3 +41,17 @@ This checklist is gate-driven; there is no fixed release date or soak duration. 
 - [ ] Push `v1.1.0` from final `main`; the tag workflow MUST rerun the full gate, require an existing verified passing `v1.1.0-rc.N` prerelease, and publish a non-prerelease GitHub Release with the same six-executable asset contract/attestations.
 - [ ] Verify published final assets/checksums/attestations/signatures/SBOM/notices/migration notes/known limitations reflect final state; re-run documented single-executable install commands on supported targets.
 - [ ] Update `docs/phase-4-report.md`, `docs/roadmap.md`, and `AGENTS.md`; confirm zero open release-blocking bugs and every Phase 4 MUST requirement has evidence.
+
+
+## V1.2 / Phase 5 VS Code extension additions
+
+Complete these in addition to the existing V1.1 gates for each `v1.2.0-rc.N` and final `v1.2.0`:
+
+- [ ] `docs/adr/0004-vscode-extension-distribution.md` records the Phase 5 decisions (six per-target bundled VSIXs, GitHub Releases only, `gotmpl` language, workspace-association `.html` opt-in, minimal settings + `.json` schema, VS Code `^1.91.0` floor/current stable `1.148.0`, single-root/remote best-effort, restart on settings changes).
+- [ ] Set version `1.2.0-rc.N`/`1.2.0` with `npm run version:set -- <version>` (updates `packages/vscode/package.json` and lockfile), regenerate notices, and verify `check:licenses`/`check:notices`/`check:security` include extension components and `vscode-languageclient`/transitive deps (including BlueOak-1.0.0 notices).
+- [ ] Run `npm run build`, `npm run test:all`, `npm run test:vscode`, `npm run test:pack`, and `npm run perf:measure`; confirm extension unit tests, schema/grammar validation, workflow/release tests, and existing Phase 1–4 suites pass.
+- [ ] Build canonical native executables on all six targets and package matching VSIXs (`node --no-warnings scripts/pack-vscode.mjs --target <label>`); verify `npm run verify:vsix -- --target <label>` and canonical executable byte equality/hash, target metadata, extension manifest/contributions, license/notices/schema/grammar, secret scanning, Unix executable mode/bootstrap, and macOS signature checks (`codesign --verify --strict`) before release.
+- [ ] On non-macOS development hosts use `npm run pack:vscode:dev` / `npm run test:release` (development-only unsigned-Darwin path) for metadata dry-runs only; confirm release finalization rejects `unsignedDarwin=true` artifacts and release workflow never passes `--allow-unsigned-darwin`.
+- [ ] Run VS Code integration tests (`npm run test:vscode:integration -- --vscode-version 1.91.0` and `1.148.0` with matching canonical VSIXs, using `xvfb-run -a` on Linux CI) verifying CLI install/reinstall/uninstall, activation, language contribution, completion/hover/definition/symbols, parse diagnostics, formatting no-op default and opt-in via live `.gohtml-lsp.json` reload, `.html` workspace-association opt-in, commands/setup report, settings restart, helper cache, and no external Node/npm in the server environment.
+- [ ] Run six-target canonical VSIX clean-install/VS Code smoke before publication with Go 1.25–1.27/gopls present; verify checksums/attestations cover all six executables + six VSIXs + SBOM + notices and no Marketplace/Open VSX/tarball/npm-install jobs or assets exist.
+- [ ] Confirm release notes include VS Code VSIX asset links/manual install commands/no-Marketplace statement/VS Code compatibility and `.html` opt-in guidance; verify `docs/vscode.md`, README/install/configuration/usage/troubleshooting/compatibility/known-limitations/issue templates, `AGENTS.md`, `docs/roadmap.md`, and `docs/phase-5-report.md` are consistent and links resolve.

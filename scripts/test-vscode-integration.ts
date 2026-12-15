@@ -1,0 +1,255 @@
+#!/usr/bin/env tsx
+// Downloads/uses VS Code, installs a canonical VSIX into an isolated extensions
+// directory, and runs the extension integration suite against an isolated
+// fixture with external Node/npm hidden from the extension server environment.
+import { spawnSync, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  ROOT,
+  TARGETS,
+  VSCODE_TEST_STABLE_VERSION,
+  assertManifests,
+  expectedBinaryReleaseAssets,
+  getReleaseVersion,
+} from './release-lib.mjs';
+import {
+  downloadAndUnzipVSCode,
+  resolveCliPathFromVSCodeExecutablePath,
+} from '@vscode/test-electron';
+import { extractZip } from './vsix-utils.mjs';
+
+interface Options {
+  version: string;
+  vsix?: string;
+  executable?: string;
+  cli?: string;
+  keepTemp: boolean;
+}
+
+function parseArgs(argv: string[]): Options {
+  const options: Options = { version: VSCODE_TEST_STABLE_VERSION, keepTemp: false };
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--vscode-version' && argv[i + 1]) options.version = argv[++i];
+    else if (argv[i] === '--vsix' && argv[i + 1]) options.vsix = path.resolve(argv[++i]);
+    else if (argv[i] === '--vscode-executable' && argv[i + 1]) options.executable = path.resolve(argv[++i]);
+    else if (argv[i] === '--vscode-cli' && argv[i + 1]) options.cli = path.resolve(argv[++i]);
+    else if (argv[i] === '--keep-temp') options.keepTemp = true;
+  }
+  if (!options.executable && process.env.GOHTML_VSCODE_EXECUTABLE) {
+    options.executable = path.resolve(process.env.GOHTML_VSCODE_EXECUTABLE);
+  }
+  if (!options.cli && process.env.GOHTML_VSCODE_CLI) {
+    options.cli = path.resolve(process.env.GOHTML_VSCODE_CLI);
+  }
+  return options;
+}
+
+function commandExists(directory: string, names: string[]): boolean {
+  return names.some((name) => fs.existsSync(path.join(directory, name)));
+}
+
+function sanitizedEnvironment(tempRoot: string, extra: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const hidden = ['node', 'node.exe', 'npm', 'npm.cmd', 'npx', 'npx.cmd', 'gohtml-go-helper', 'gohtml-go-helper.exe'];
+  const keep = process.platform === 'win32' ? ['go.exe', 'gopls.exe'] : ['go', 'gopls'];
+  const dirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
+  const cleanDirs = dirs.filter((dir) => !commandExists(dir, hidden));
+  const allowedBin = path.join(tempRoot, 'allowed-bin');
+  fs.mkdirSync(allowedBin, { recursive: true });
+  for (const name of keep) {
+    const sourceDir = dirs.find((dir) => fs.existsSync(path.join(dir, name)));
+    if (!sourceDir) continue;
+    const source = path.join(sourceDir, name);
+    const destination = path.join(allowedBin, name);
+    try {
+      if (process.platform === 'win32') fs.copyFileSync(source, destination);
+      else fs.symlinkSync(source, destination);
+    } catch {
+      // best effort
+    }
+  }
+  const sanitizedPath = [allowedBin, ...cleanDirs].join(path.delimiter);
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    PATH: sanitizedPath,
+    ...extra,
+  };
+  for (const hiddenName of hidden) {
+    for (const dir of sanitizedPath.split(path.delimiter)) {
+      if (fs.existsSync(path.join(dir, hiddenName))) {
+        throw new Error(`sanitized integration PATH still exposes ${hiddenName} in ${dir}`);
+      }
+    }
+  }
+  delete env.GOHTML_HELPER_BIN;
+  delete env.GOHTML_LSP_SERVER;
+  delete env.NODE_PATH;
+  delete env.NODE_OPTIONS;
+  return env;
+}
+
+function prepareFixture(tempRoot: string): string {
+  const fixture = path.join(tempRoot, 'workspace');
+  fs.cpSync(path.join(ROOT, 'fixtures', 'phase1'), fixture, { recursive: true });
+  fs.mkdirSync(path.join(fixture, 'html-opt'), { recursive: true });
+  fs.mkdirSync(path.join(fixture, '.vscode'), { recursive: true });
+  fs.writeFileSync(path.join(fixture, 'html-opt', 'page.html'), '<p>{{.User.}}</p>\n');
+  fs.writeFileSync(path.join(fixture, 'other.html'), '<!doctype html><p>ordinary html</p>\n');
+  fs.writeFileSync(
+    path.join(fixture, 'format.gotmpl'),
+    '<div>\n{{if .Active}}\n<span>{{.User.Name}}</span>\n{{end}}\n</div>\n',
+  );
+  fs.writeFileSync(path.join(fixture, 'broken.gotmpl'), '<h1>{{.User.Name}</h1>\n');
+  fs.writeFileSync(
+    path.join(fixture, '.gohtml-lsp.json'),
+    `${JSON.stringify({
+      templateRoots: ['.'],
+      templateExtensions: ['.gotmpl', '.gohtml', '.tmpl', '.html'],
+      templateSets: [
+        { files: ['html-opt/page.html'], dataType: 'PageData' },
+        { files: ['format.gotmpl'], dataType: 'PageData' },
+      ],
+      format: { enabled: false, prettier: false, tabWidth: 2, useTabs: false },
+    }, null, 2)}\n`,
+  );
+  fs.writeFileSync(
+    path.join(fixture, '.vscode', 'settings.json'),
+    `${JSON.stringify({ 'files.associations': { '**/html-opt/*.html': 'gotmpl' } }, null, 2)}\n`,
+  );
+  return fixture;
+}
+
+function runCli(cliExecutable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv): string {
+  const result = spawnSync(cliExecutable, args, {
+    cwd,
+    env,
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+  });
+  if (result.status !== 0) {
+    throw new Error(`VS Code CLI failed (${String(result.status)}): ${cliExecutable} ${args.join(' ')}\n${result.stdout}\n${result.stderr}`);
+  }
+  return (result.stdout ?? '').trim();
+}
+
+async function main(): Promise<void> {
+  const options = parseArgs(process.argv.slice(2));
+  const version = assertManifests(getReleaseVersion());
+  const hostTarget = TARGETS.find((target) => target.label === `${process.platform}-${process.arch}`);
+  if (!hostTarget) throw new Error(`no VSIX target for host ${process.platform}-${process.arch}`);
+  const vsix = options.vsix ?? path.join(ROOT, 'dist', expectedBinaryReleaseAssets(version).vsixs[TARGETS.indexOf(hostTarget)]);
+  if (!fs.existsSync(vsix)) throw new Error(`missing VSIX for integration test: ${vsix}`);
+  if (!fs.existsSync(path.join(ROOT, 'packages', 'vscode', 'out', 'extension.js'))) {
+    throw new Error('missing packages/vscode/out/extension.js; run npm run build:vscode first');
+  }
+
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gohtml-vscode-integration-'));
+  const installedExtensionsDir = path.join(tempRoot, 'installed-extensions');
+  const runExtensionsDir = path.join(tempRoot, 'run-extensions');
+  const userDataDir = path.join(tempRoot, 'user-data');
+  const cacheDir = path.join(tempRoot, 'cache');
+  const resultFile = path.join(tempRoot, 'result.json');
+  fs.mkdirSync(installedExtensionsDir, { recursive: true });
+  fs.mkdirSync(runExtensionsDir, { recursive: true });
+  fs.mkdirSync(userDataDir, { recursive: true });
+  fs.mkdirSync(cacheDir, { recursive: true });
+
+  try {
+    const fixture = prepareFixture(tempRoot);
+    const vscodeExecutable = options.executable
+      ?? (await downloadAndUnzipVSCode({ version: options.version, cachePath: path.join(ROOT, '.cache', 'vscode-test') }));
+    const cliPlatform = process.platform === 'win32'
+      ? (process.arch === 'arm64' ? 'win32-arm64-archive' : 'win32-x64-archive')
+      : undefined;
+    const cliExecutable = options.cli
+      ?? resolveCliPathFromVSCodeExecutablePath(vscodeExecutable, cliPlatform as any);
+    const env = sanitizedEnvironment(tempRoot, {
+      GOHTML_CACHE_DIR: cacheDir,
+      GOHTML_VSCODE_TEST_FIXTURE: fixture,
+      GOHTML_VSCODE_TEST_VERSION: version,
+      GOHTML_VSCODE_TEST_RESULT: resultFile,
+    });
+
+    const installProfileArgs = [`--extensions-dir=${installedExtensionsDir}`, `--user-data-dir=${userDataDir}`];
+    runCli(cliExecutable, [...installProfileArgs, '--install-extension', vsix, '--force'], ROOT, env);
+    const installed = runCli(cliExecutable, [...installProfileArgs, '--list-extensions', '--show-versions'], ROOT, env);
+    if (!installed.includes(`asimmons91.gohtml-lsp@${version}`)) {
+      throw new Error(`VSIX install did not register asimmons91.gohtml-lsp@${version}:\n${installed}`);
+    }
+    // Reinstall/upgrade path is idempotent with --force.
+    runCli(cliExecutable, [...installProfileArgs, '--install-extension', vsix, '--force'], ROOT, env);
+    // Verify manual uninstall removes the installed extension.
+    runCli(cliExecutable, [...installProfileArgs, '--uninstall-extension', 'asimmons91.gohtml-lsp'], ROOT, env);
+    const afterUninstall = runCli(cliExecutable, [...installProfileArgs, '--list-extensions', '--show-versions'], ROOT, env);
+    if (afterUninstall.includes('asimmons91.gohtml-lsp')) {
+      throw new Error(`extension still listed after uninstall:\n${afterUninstall}`);
+    }
+
+    const extractedDir = path.join(tempRoot, 'vsix-extracted');
+    extractZip(vsix, extractedDir);
+    const developmentExtension = path.join(extractedDir, 'extension');
+    if (!fs.existsSync(path.join(developmentExtension, 'package.json'))) {
+      throw new Error(`VSIX extraction did not produce extension/package.json in ${extractedDir}`);
+    }
+    const suitePath = path.join(ROOT, 'packages', 'vscode', 'test', 'integration', 'suite.cjs');
+    const launchArgs = [
+      '--no-sandbox',
+      '--disable-gpu-sandbox',
+      '--disable-gpu',
+      '--disable-updates',
+      '--skip-welcome',
+      '--skip-release-notes',
+      '--no-cached-data',
+      '--disable-workspace-trust',
+      `--extensions-dir=${runExtensionsDir}`,
+      `--user-data-dir=${path.join(tempRoot, 'run-user-data')}`,
+      `--extensionDevelopmentPath=${developmentExtension}`,
+      `--extensionTestsPath=${suitePath}`,
+      fixture,
+    ];
+    if (process.env.GOHTML_VSCODE_HEADLESS === '1' && process.platform === 'linux') {
+      launchArgs.unshift('--ozone-platform=headless');
+    }
+    const exitCode = await new Promise<number | null>((resolve, reject) => {
+      const child = spawn(vscodeExecutable, launchArgs, {
+        cwd: ROOT,
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
+      child.stdout.on('data', (chunk: string) => {
+        if (process.env.GOHTML_VSCODE_TEST_VERBOSE) process.stdout.write(`[vscode-test] ${chunk}`);
+      });
+      child.stderr.on('data', (chunk: string) => {
+        if (process.env.GOHTML_VSCODE_TEST_VERBOSE) process.stderr.write(`[vscode-test] ${chunk}`);
+      });
+      child.on('error', reject);
+      child.on('exit', (code) => resolve(code));
+    });
+    if (exitCode !== 0) {
+      const resultText = fs.existsSync(resultFile) ? fs.readFileSync(resultFile, 'utf8') : '(no result file)';
+      throw new Error(`VS Code integration test exited with ${String(exitCode)}\n${resultText}`);
+    }
+    if (!fs.existsSync(resultFile)) throw new Error('integration test exited without writing result.json');
+    const summary = JSON.parse(fs.readFileSync(resultFile, 'utf8'));
+    if (!summary.ok) throw new Error(`integration suite reported failure: ${JSON.stringify(summary)}`);
+
+    const result = {
+      integration: 'ok',
+      vscodeVersion: options.version,
+      vsix: path.basename(vsix),
+      checks: summary.checks,
+    };
+    console.log(JSON.stringify(result));
+  } finally {
+    if (!options.keepTemp) fs.rmSync(tempRoot, { recursive: true, force: true });
+    else console.error(`kept integration temp directory: ${tempRoot}`);
+  }
+}
+
+main().catch((error) => {
+  console.error(error instanceof Error ? error.stack ?? error.message : String(error));
+  process.exit(1);
+});

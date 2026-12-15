@@ -18,7 +18,7 @@ export function renderNotices(inventory) {
   const lines = [];
   lines.push('# Third-Party Notices');
   lines.push('');
-  lines.push('gohtml-lsp is licensed under the MIT License. The repository `LICENSE` file is also embedded in each standalone executable and extracted alongside the Neovim plugin.');
+  lines.push('gohtml-lsp is licensed under the MIT License. The repository `LICENSE` file is also embedded in each standalone executable, extracted alongside the Neovim plugin, and packaged in each VS Code extension VSIX.');
   lines.push('');
   lines.push(`Release version: ${inventory.version}`);
   lines.push('');

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, TARGETS, readJson, toRepoRelative } from './release-lib.mjs';
 
-export const ALLOWED_LICENSES = new Set(['MIT', 'ISC', 'Apache-2.0', 'BSD-3-Clause', 'BSD-2-Clause', '0BSD']);
+export const ALLOWED_LICENSES = new Set(['MIT', 'ISC', 'Apache-2.0', 'BSD-3-Clause', 'BSD-2-Clause', '0BSD', 'BlueOak-1.0.0']);
 const GO_MODULE_PATH = 'gohtml-lsp/gohelper';
 const NPM_LICENSE_OVERRIDES = {
   '@vscode/l10n@0.0.18': {
@@ -262,6 +262,16 @@ export function collectProjectPackages(version) {
       license: 'MIT',
       purl: `pkg:generic/gohtml-lsp-neovim-plugin@${version}`,
       bomRef: `pkg:generic/gohtml-lsp-neovim-plugin@${version}`,
+      licenseFile: 'LICENSE',
+      licenseTextSource: 'source-file',
+      licenseText: rootLicense,
+    },
+    {
+      name: 'gohtml-lsp-vscode-extension',
+      version,
+      license: 'MIT',
+      purl: `pkg:generic/gohtml-lsp-vscode-extension@${version}`,
+      bomRef: `pkg:generic/gohtml-lsp-vscode-extension@${version}`,
       licenseFile: 'LICENSE',
       licenseTextSource: 'source-file',
       licenseText: rootLicense,

@@ -1,0 +1,162 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/asimmons91/gohtml-lsp/raw/main/packages/vscode/schemas/gohtml-lsp.schema.json",
+  "title": "gohtml-lsp project configuration",
+  "description": "Configuration for gohtml-lsp in .gohtml-lsp.json. Unknown fields are ignored with a warning by the server but rejected by this schema to catch typos.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "templateRoots": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "default": ["."],
+      "description": "Directories (relative to the workspace root or absolute) scanned for template files, watched for changes, and used for configured/discovered template sets."
+    },
+    "templateExtensions": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1, "pattern": "^\\s*\\.?[A-Za-z0-9][A-Za-z0-9._-]*\\s*$" },
+      "default": [".gotmpl", ".gohtml", ".tmpl"],
+      "description": "Extensions treated as gohtml-lsp template files. Include .html explicitly only when opting HTML templates in (also set workspace files.associations)."
+    },
+    "exclude": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "default": ["**/node_modules/**", "**/vendor/**", "**/.git/**", "**/.corpus/**"],
+      "description": "Glob patterns matching workspace-relative paths to skip during discovery/indexing; supports *, **, and ?."
+    },
+    "templateSets": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["files"],
+        "properties": {
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 },
+            "description": "File paths or glob patterns relative to the workspace root (or absolute)."
+          },
+          "dataType": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional Go root data type for the set, for example PageData, *PageData, []Item, or pkg.PageData."
+          },
+          "delimiters": { "$ref": "#/definitions/delimiters" }
+        }
+      }
+    },
+    "dataTypes": {
+      "type": "object",
+      "default": {},
+      "additionalProperties": { "type": "string", "minLength": 1 },
+      "description": "Maps file paths/globs to Go root data-type hints."
+    },
+    "tsconfig": {
+      "description": "Path to a JSON tsconfig file (relative to the workspace root or absolute) or an inline compiler-options object merged over the synthesized defaults.",
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        { "type": "object" }
+      ]
+    },
+    "delimiters": { "$ref": "#/definitions/delimiters" },
+    "adapters": {
+      "type": "object",
+      "default": {},
+      "additionalProperties": false,
+      "properties": {
+        "hugo": { "$ref": "#/definitions/adapter" },
+        "gin": { "$ref": "#/definitions/adapter" },
+        "echo": { "$ref": "#/definitions/adapter" },
+        "fiber": { "$ref": "#/definitions/adapter" }
+      }
+    },
+    "format": {
+      "type": "object",
+      "default": { "enabled": false, "prettier": false, "tabWidth": 2, "useTabs": false },
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": false, "description": "Enable formatting requests. Formatting is off by default." },
+        "prettier": { "type": "boolean", "default": false, "description": "Also format action-free style/script blocks with project-local Prettier." },
+        "tabWidth": { "type": "integer", "minimum": 1, "maximum": 16, "default": 2 },
+        "useTabs": { "type": "boolean", "default": false }
+      }
+    },
+    "diagnostics": {
+      "type": "object",
+      "default": { "undefined": "warning", "escaping": "warning" },
+      "additionalProperties": false,
+      "properties": {
+        "undefined": {
+          "type": "string",
+          "enum": ["warning", "error", "off"],
+          "default": "warning",
+          "description": "Severity for undefined template/function diagnostics when the set/FuncMap is complete."
+        },
+        "escaping": {
+          "type": "string",
+          "enum": ["warning", "error", "off"],
+          "default": "warning",
+          "description": "Severity for contextual-escaping diagnostics."
+        }
+      }
+    },
+    "go": {
+      "type": "object",
+      "default": { "buildTags": [] },
+      "additionalProperties": false,
+      "properties": {
+        "buildTags": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "default": [],
+          "description": "Build tags passed to go/packages as -tags=<comma-separated>."
+        }
+      }
+    },
+    "helper": {
+      "type": "object",
+      "default": { "timeoutMs": 10000 },
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string", "minLength": 1, "description": "Explicit Go helper binary path; highest-priority helper override." },
+        "timeoutMs": { "type": "number", "exclusiveMinimum": 0, "default": 10000, "description": "Per-request helper timeout in milliseconds." }
+      }
+    }
+  },
+  "definitions": {
+    "delimiters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["left", "right"],
+      "properties": {
+        "left": { "type": "string", "minLength": 1, "pattern": "^\\S+$", "description": "Left template action delimiter (for example {{ or [[)." },
+        "right": { "type": "string", "minLength": 1, "pattern": "^\\S+$", "description": "Right template action delimiter; must differ from left." }
+      }
+    },
+    "adapter": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "disabled": { "type": "boolean", "description": "Disable this adapter's inference." },
+        "templateRoots": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Additional template roots for this adapter."
+        },
+        "layoutDirs": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Hugo layout directories to inspect."
+        },
+        "partialDirs": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Hugo partial directories to inspect."
+        },
+        "dataType": { "type": "string", "minLength": 1, "description": "Go root data type for adapter-rendered templates." }
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # Configuration
 
-`gohtml-lsp` is configured per workspace with an optional `.gohtml-lsp.json` file at the workspace root. Defaults work without a config file; missing `.gohtml-lsp.json` is not an error.
+`gohtml-lsp` is configured per workspace with an optional `.gohtml-lsp.json` file at the workspace root. Defaults work without a config file; missing `.gohtml-lsp.json` is not an error. In VS Code, the extension contributes a JSON schema for this file (`contributes.jsonValidation`) with validation, autocomplete, and field documentation; see [Visual Studio Code extension](vscode.md).
 
 ## Where configuration is read
 
@@ -85,7 +85,8 @@ Template discovery is primarily static: the Go helper inspects Go call sites (`P
 `.html` requires **both** sides to opt in:
 
 1. Add `".html"` to `templateExtensions` in `.gohtml-lsp.json`.
-2. Set `html = true` in `require('gohtml').setup({...})` for Neovim (or enable the equivalent filetype/language mapping in your LSP client).
+2. Neovim: set `html = true` in `require('gohtml').setup({...})`. Generic LSP clients: enable the equivalent filetype/language mapping.
+3. VS Code: map matching HTML files to language `gotmpl` in workspace `.vscode/settings.json` `files.associations`, for example `"**/templates/**/*.html": "gotmpl"` (use `"**/*.html": "gotmpl"` only when all workspace HTML files are templates). The extension never attaches to VS Code's built-in `html` language; mapping files to `gotmpl` replaces built-in HTML language services for matching files. See [Visual Studio Code extension](vscode.md#html-opt-in).
 
 ### Template sets and data types
 

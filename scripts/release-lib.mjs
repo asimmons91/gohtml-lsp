@@ -16,6 +16,13 @@ export const TARGETS = [
 
 export const SERVER_PACKAGE_DIR = path.join(ROOT, 'packages', 'language-server');
 export const PROTOCOL_PACKAGE_DIR = path.join(ROOT, 'packages', 'protocol');
+export const VSCODE_PACKAGE_DIR = path.join(ROOT, 'packages', 'vscode');
+export const EXTENSION_PUBLISHER = 'asimmons91';
+export const EXTENSION_NAME = 'gohtml-lsp';
+export const EXTENSION_ID = `${EXTENSION_PUBLISHER}.${EXTENSION_NAME}`;
+export const VSCODE_ENGINE = '^1.91.0';
+export const VSCODE_MIN_VERSION = '1.91.0';
+export const VSCODE_TEST_STABLE_VERSION = '1.148.0';
 
 const NUM = '(?:0|[1-9]\\d*)';
 const VERSION_RE = new RegExp(`^${NUM}\\.${NUM}\\.${NUM}(?:-rc\\.${NUM})?$`);
@@ -87,18 +94,29 @@ export function binaryExecutableName(version, targetOrLabel) {
   return `gohtml-lsp-${version}-${target.label}${suffix}`;
 }
 
+export function vscodeVsixName(version, targetOrLabel) {
+  validateVersion(version);
+  const target = typeof targetOrLabel === 'string'
+    ? TARGETS.find((candidate) => candidate.label === targetOrLabel)
+    : targetOrLabel;
+  if (!target) throw new Error(`unsupported target label: ${String(targetOrLabel)}`);
+  return `gohtml-lsp-${version}-vscode-${target.label}.vsix`;
+}
+
 export function expectedBinaryReleaseAssets(version) {
   validateVersion(version);
   const executables = TARGETS.map((target) => binaryExecutableName(version, target));
+  const vsixs = TARGETS.map((target) => vscodeVsixName(version, target));
   const sbom = `gohtml-lsp-${version}.cdx.json`;
   return {
     executables,
+    vsixs,
     sbom,
     notices: 'THIRD_PARTY_NOTICES.md',
     checksums: 'SHA256SUMS',
     releaseNotes: 'RELEASE_NOTES.md',
-    uploadable: [...executables, sbom, 'THIRD_PARTY_NOTICES.md', 'SHA256SUMS'],
-    checksummed: [...executables, sbom, 'THIRD_PARTY_NOTICES.md'],
+    uploadable: [...executables, ...vsixs, sbom, 'THIRD_PARTY_NOTICES.md', 'SHA256SUMS'],
+    checksummed: [...executables, ...vsixs, sbom, 'THIRD_PARTY_NOTICES.md'],
   };
 }
 
@@ -112,6 +130,7 @@ export function manifestPaths() {
     lock: path.join(ROOT, 'package-lock.json'),
     protocol: path.join(PROTOCOL_PACKAGE_DIR, 'package.json'),
     server: path.join(SERVER_PACKAGE_DIR, 'package.json'),
+    vscode: path.join(VSCODE_PACKAGE_DIR, 'package.json'),
     platforms: TARGETS.map((target) => ({
       target,
       file: path.join(platformPackageDir(target.label), 'package.json'),
@@ -130,6 +149,7 @@ export function validateManifests(expectedVersion = getReleaseVersion()) {
   const root = readJson(paths.root);
   const protocol = readJson(paths.protocol);
   const server = readJson(paths.server);
+  const vscode = readJson(paths.vscode);
   const lock = readJson(paths.lock);
 
   checkVersion('package.json', root.version);
@@ -149,11 +169,17 @@ export function validateManifests(expectedVersion = getReleaseVersion()) {
     if (manifest.license !== 'MIT') errors.push(`packages/platform-${target.label}/package.json: expected license MIT`);
   }
   if (server.license !== 'MIT') errors.push('packages/language-server/package.json: expected license MIT');
+  checkVersion('packages/vscode/package.json', vscode.version);
+  if (vscode.name !== EXTENSION_NAME) errors.push(`packages/vscode/package.json: expected name ${EXTENSION_NAME}, found ${String(vscode.name)}`);
+  if (vscode.publisher !== EXTENSION_PUBLISHER) errors.push(`packages/vscode/package.json: expected publisher ${EXTENSION_PUBLISHER}, found ${String(vscode.publisher)}`);
+  if (vscode.license !== 'MIT') errors.push('packages/vscode/package.json: expected license MIT');
+  if (vscode.engines?.vscode !== VSCODE_ENGINE) errors.push(`packages/vscode/package.json: expected engines.vscode ${VSCODE_ENGINE}, found ${String(vscode.engines?.vscode)}`);
 
   checkVersion('package-lock.json', lock.version);
   checkVersion('package-lock.json packages[""]', lock.packages?.['']?.version);
   checkVersion('package-lock.json packages["packages/protocol"]', lock.packages?.['packages/protocol']?.version);
   checkVersion('package-lock.json packages["packages/language-server"]', lock.packages?.['packages/language-server']?.version);
+  checkVersion('package-lock.json packages["packages/vscode"]', lock.packages?.['packages/vscode']?.version);
   for (const target of TARGETS) {
     const key = `packages/platform-${target.label}`;
     checkVersion(`package-lock.json packages["${key}"]`, lock.packages?.[key]?.version);

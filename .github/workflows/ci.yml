@@ -172,7 +172,7 @@ jobs:
           - label: win32-arm64
             runner: windows-11-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -221,6 +221,12 @@ jobs:
       - run: npm run corpus:fetch
       - run: go -C .corpus/gophish mod download
       - run: npm run test:binary -- --target ${{ matrix.label }} --report binary-report-${{ matrix.label }}.json
+      - run: node --no-warnings scripts/pack-vscode.mjs --target ${{ matrix.label }}
+      - run: npm run verify:vsix -- --target ${{ matrix.label }}
+      - name: VS Code integration smoke (canonical VSIX)
+        env:
+          GOHTML_VSCODE_HEADLESS: '1'
+        run: npm run test:vscode:integration -- --vscode-version 1.148.0
       - uses: actions/upload-artifact@v7
         with:
           name: executable-${{ matrix.label }}
@@ -293,6 +299,55 @@ jobs:
           path: binary-report-go${{ matrix.go }}-nvim${{ matrix.neovim }}.json
           if-no-files-found: ignore
 
+  vscode-compat:
+    name: vscode-compat (vscode ${{ matrix.vscode }}, ${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            label: linux-x64
+            vscode: '1.91.0'
+          - os: ubuntu-latest
+            label: linux-x64
+            vscode: '1.148.0'
+          - os: macos-latest
+            label: darwin-arm64
+            vscode: '1.148.0'
+          - os: windows-latest
+            label: win32-x64
+            vscode: '1.148.0'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.1'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+
+      - name: Install gopls
+        shell: bash
+        run: |
+          go install golang.org/x/tools/gopls@v0.25.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - run: npm ci
+      - run: npm run build
+      - run: node --no-warnings scripts/pack-binary.mjs --target ${{ matrix.label }}
+      - run: node --no-warnings scripts/pack-vscode.mjs --target ${{ matrix.label }}
+      - run: npm run verify:vsix -- --target ${{ matrix.label }}
+      - name: VS Code extension integration (${{ matrix.vscode }})
+        env:
+          GOHTML_VSCODE_HEADLESS: '1'
+        run: npm run test:vscode:integration -- --vscode-version ${{ matrix.vscode }}
+
   release-dry-run:
     name: release dry-run (finalize + metadata)
     needs: clean-install
@@ -325,3 +380,4 @@ jobs:
 
       - run: npm run pack:binary:finalize
       - run: npm run verify:binary -- --metadata-only
+      - run: npm run verify:vsix -- --metadata-only
