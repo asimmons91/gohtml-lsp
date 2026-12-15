@@ -266,6 +266,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run corpus:fetch
+      - run: go -C .corpus/gophish mod download
       - run: npm run test:binary -- --target ${{ matrix.label }} --report binary-report-${{ matrix.label }}.json
       - name: Record binary verification measurements
         if: always()
@@ -334,6 +335,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run corpus:fetch
+      - run: go -C .corpus/gophish mod download
       - run: npm run test:binary -- --target linux-x64 --report binary-report-linux-x64-go${{ matrix.go }}-nvim${{ matrix.neovim }}.json
       - name: Record binary verification measurements
         if: always()

@@ -149,6 +149,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run corpus:fetch
+      - run: go -C .corpus/gophish mod download
       - run: npm run corpus:scan
       - run: npm run perf:measure
 
@@ -218,6 +219,7 @@ jobs:
       - run: npm run build
       - run: node --no-warnings scripts/pack-binary.mjs --target ${{ matrix.label }}
       - run: npm run corpus:fetch
+      - run: go -C .corpus/gophish mod download
       - run: npm run test:binary -- --target ${{ matrix.label }} --report binary-report-${{ matrix.label }}.json
       - uses: actions/upload-artifact@v7
         with:
@@ -279,6 +281,7 @@ jobs:
       - run: npm run build
       - run: node --no-warnings scripts/pack-binary.mjs --target linux-x64
       - run: npm run corpus:fetch
+      - run: go -C .corpus/gophish mod download
       - run: npm run test:binary -- --target linux-x64 --report binary-report-go${{ matrix.go }}-nvim${{ matrix.neovim }}.json
       - name: Record binary verification measurements
         if: always()

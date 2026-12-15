@@ -43,14 +43,15 @@ test(
       const firstMs = performance.now() - started;
       assert.ok(firstMs < firstBudgetMs, `first action completion blocked for ${firstMs}ms (budget ${firstBudgetMs}ms)`);
       let items: CompletionItem[] = first;
-      const deadline = Date.now() + 15_000;
+      const semanticBudgetMs = Number(process.env.GOHTML_ACCEPTANCE_SEMANTIC_TIMEOUT_MS ?? 15_000);
+      const deadline = Date.now() + semanticBudgetMs;
       while (!items.some((item) => item.label === 'Title') && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 75));
         items = await client.completion(uri, pos, 5000);
       }
       const semanticMs = performance.now() - started;
       assert.ok(items.some((item) => item.label === 'Title'), 'expected semantic Title completion from anonymous params struct');
-      assert.ok(semanticMs < 15_000, `semantic completion took ${semanticMs}ms`);
+      assert.ok(semanticMs < semanticBudgetMs, `semantic completion took ${semanticMs}ms (budget ${semanticBudgetMs}ms)`);
 
       const hover = await client.hover(uri, pos, 5000);
       const hoverValue = typeof hover?.contents === 'string' ? hover.contents : (hover?.contents as any)?.value ?? '';

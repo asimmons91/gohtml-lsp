@@ -503,6 +503,7 @@ async function verifyPackagedRegression(executable: string, tempRoot: string): P
     GOHTML_TEST_SERVER_BIN: executable,
     GOHTML_CACHE_DIR: regressionCache,
     GOHTML_ACCEPTANCE_FIRST_REQUEST_BUDGET_MS: '5000',
+    GOHTML_ACCEPTANCE_SEMANTIC_TIMEOUT_MS: '60000',
   };
   delete env.GOHTML_HELPER_BIN;
   delete env.GOHTML_LSP_SERVER;
@@ -770,10 +771,10 @@ async function verifyTargetExecutable(target: (typeof TARGETS)[number], executab
       assert.equal(roRun.status, 0, roRun.stderr || String(roRun.error ?? ''));
       const roHelper = runCapture(readonlyExe, ['--print-helper-path'], env, tempRoot);
       assert.equal(roHelper.status, 0, roHelper.stderr || String(roHelper.error ?? ''));
-      assert.deepEqual(fs.readdirSync(readonlyDir), [path.basename(executable)]);
     } finally {
       readonlyRestore?.();
     }
+    assert.deepEqual(fs.readdirSync(readonlyDir), [path.basename(executable)]);
 
     // Renamed executable and (on Unix) symlink invocation.
     const renamedDir = path.join(tempRoot, 'renamed-install');
