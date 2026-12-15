@@ -1,0 +1,49 @@
+export interface InventoryPackage {
+  name: string;
+  version: string;
+  license: string;
+  purl: string;
+  bomRef: string;
+  licenseFile: string | null;
+  licenseText: string;
+  externalReferences?: { type: string; url: string }[];
+  hashes?: { alg: string; content: string }[];
+}
+
+export interface InventoryGoModule {
+  path: string;
+  version: string;
+  license: string;
+  purl: string;
+  bomRef: string;
+  licenseFile: string | null;
+  licenseText: string;
+}
+
+export interface InventoryEscapeFork {
+  name: string;
+  version: string;
+  license: string;
+  purl: string;
+  bomRef: string;
+  licenseFile: string;
+  noticeFile: string;
+  licenseText: string;
+  noticeText: string;
+}
+
+export interface ReleaseInventory {
+  version: string;
+  projectPackages: InventoryPackage[];
+  npmPackages: InventoryPackage[];
+  goModules: InventoryGoModule[];
+  escapeFork: InventoryEscapeFork;
+}
+
+export const ALLOWED_LICENSES: Set<string>;
+export function collectNpmRuntimePackages(): InventoryPackage[];
+export function collectGoModules(): InventoryGoModule[];
+export function collectProjectPackages(version: string): InventoryPackage[];
+export function collectEscapeFork(): InventoryEscapeFork;
+export function collectReleaseInventory(version: string): ReleaseInventory;
+export function checkLicenseInventory(inventory: ReleaseInventory): string[];

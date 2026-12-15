@@ -1,6 +1,6 @@
 {
   "name": "@gohtml/helper-win32-x64",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Native Go helper binary for gohtml-lsp (win32-x64)",
   "license": "MIT",
   "os": [
@@ -10,6 +10,7 @@
     "x64"
   ],
   "files": [
-    "bin"
+    "bin",
+    "LICENSE"
   ]
 }

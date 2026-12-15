@@ -1,6 +1,53 @@
 -- :checkhealth gohtml_lsp implementation.
 local M = {}
 
+local function parse_version(value)
+  local major, minor, patch = tostring(value or ''):match('(%d+)%.(%d+)%.?(%d*)')
+  if not major then return nil end
+  return { major = tonumber(major), minor = tonumber(minor), patch = tonumber(patch) or 0 }
+end
+
+local function version_lt(a, b)
+  if a.major ~= b.major then return a.major < b.major end
+  if a.minor ~= b.minor then return a.minor < b.minor end
+  return a.patch < b.patch
+end
+
+-- Returns the compatibility health item for a toolchain version string.
+function M._version_item(kind, raw)
+  local parsed = parse_version(raw)
+  if not parsed then
+    return { level = 'error', msg = 'Unable to parse ' .. kind .. ' version: ' .. tostring(raw) }
+  end
+  local display = string.format('%d.%d.%d', parsed.major, parsed.minor, parsed.patch)
+  if kind == 'neovim' then
+    if version_lt(parsed, { major = 0, minor = 11, patch = 0 }) then
+      return { level = 'error', msg = 'Neovim 0.11-0.13 is required (found ' .. display .. ')' }
+    end
+    if parsed.major > 0 or parsed.minor > 13 then
+      return { level = 'warn', msg = 'Neovim ' .. display .. ' is newer than the V1-supported 0.11-0.13 range' }
+    end
+    return { level = 'ok', msg = 'Neovim 0.11-0.13 supported (' .. display .. ')' }
+  elseif kind == 'node' then
+    if version_lt(parsed, { major = 26, minor = 13, patch = 1 }) then
+      return { level = 'error', msg = 'Node 26.13.1+ is required (found ' .. display .. ')' }
+    end
+    if parsed.major > 26 then
+      return { level = 'warn', msg = 'Node ' .. display .. ' is outside the V1-supported 26.x LTS range' }
+    end
+    return { level = 'ok', msg = 'Node runtime available (v' .. display .. ')' }
+  elseif kind == 'go' then
+    if version_lt(parsed, { major = 1, minor = 25, patch = 0 }) then
+      return { level = 'error', msg = 'Go 1.25+ is required (found ' .. display .. ')' }
+    end
+    if parsed.major > 1 or parsed.minor > 27 then
+      return { level = 'warn', msg = 'Go ' .. display .. ' is outside the V1-supported 1.25-1.27 range' }
+    end
+    return { level = 'ok', msg = 'Go toolchain available (' .. tostring(raw) .. ')' }
+  end
+  return { level = 'warn', msg = 'Unknown toolchain kind: ' .. tostring(kind) }
+end
+
 local function read_json(path)
   local f = io.open(path, 'r')
   if not f then return nil, 'cannot open ' .. path end
@@ -100,11 +147,10 @@ function M.run(overrides)
   end
 
   -- Neovim version
-  if vim.fn.has('nvim-0.11') == 1 then
-    add('ok', 'Neovim >= 0.11 (' .. tostring(vim.version()) .. ')')
-  else
-    add('error', 'Neovim 0.11+ is required', 'Found ' .. tostring(vim.version()))
-  end
+  local nvim_version = vim.version()
+  local nvim_raw = string.format('%d.%d.%d', nvim_version.major or 0, nvim_version.minor or 0, nvim_version.patch or 0)
+  local nvim_item = M._version_item('neovim', nvim_raw)
+  add(nvim_item.level, nvim_item.msg, nvim_item.detail)
 
   -- Server executable
   local cmd = server_cmd(opts)
@@ -125,17 +171,19 @@ function M.run(overrides)
   -- Node runtime
   if vim.fn.executable('node') == 1 then
     local ver = vim.trim(vim.fn.system({ 'node', '--version' }))
-    add('ok', 'Node runtime available (' .. ver .. ')')
+    local node_item = M._version_item('node', ver)
+    add(node_item.level, node_item.msg, node_item.detail)
   else
-    add('warn', 'node was not found on PATH', 'The Node-based editor server needs Node LTS at runtime')
+    add('warn', 'node was not found on PATH', 'The Node-based editor server needs Node 26 LTS (>=26.13.1) at runtime')
   end
 
   -- Go toolchain (needed by the helper's go/packages analysis)
   if vim.fn.executable('go') == 1 then
     local gover = vim.trim(vim.fn.system({ 'go', 'version' }))
-    add('ok', 'Go toolchain available (' .. gover .. ')')
+    local go_item = M._version_item('go', gover)
+    add(go_item.level, go_item.msg, go_item.detail)
   else
-    add('warn', 'go was not found on PATH', 'Template Go/types analysis needs a Go 1.25+ toolchain')
+    add('warn', 'go was not found on PATH', 'Template Go/types analysis needs a Go 1.25-1.27 toolchain')
   end
 
   -- gopls presence (installed separately for .go files)
@@ -157,6 +205,7 @@ function M.run(overrides)
   local helper = opts.helper_path
   if not helper or helper == '' then helper = vim.env.GOHTML_HELPER_BIN end
   if not helper or helper == '' then helper = vim.fn.exepath('gohtml-go-helper') end
+  if (not helper or helper == '') and platform_helper then helper = platform_helper end
   if not helper or helper == '' then
     add('warn', 'Go helper not found via helper_path, GOHTML_HELPER_BIN, or PATH', 'The server may locate its packaged helper; otherwise Go semantic features degrade')
   elseif not executable_ok(helper) then

@@ -1,16 +1,26 @@
 #!/usr/bin/env node
+import fs from 'node:fs';
 import { parseCliArgs } from './config';
 import { runServer } from './server/main';
+
+function packageVersion(): string {
+  try {
+    const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: string };
+    return manifest.version ?? 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
 
 const argv = process.argv.slice(2);
 const cli = parseCliArgs(argv);
 
 if (cli.version) {
-  console.log('gohtml-lsp 0.1.0');
+  console.log(`gohtml-lsp ${packageVersion()}`);
   process.exit(0);
 }
 if (cli.help) {
-  console.log(`gohtml-lsp — Go html/template language server (Phase 1 developer preview)
+  console.log(`gohtml-lsp — Go html/template language server (V1)
 
 Usage: gohtml-lsp [--stdio] [--config <path>]
 

@@ -1,0 +1,124 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.1'
+
+      - name: Validate tag, manifests, and main ancestry
+        id: tag
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "GitHub Release already exists for $TAG; refusing to overwrite" >&2
+            exit 1
+          fi
+          node scripts/verify-release-tag.mjs "$TAG"
+
+  ci:
+    needs: validate
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: [validate, ci]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.1'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+
+      - run: npm ci
+      - run: npm run pack:release
+      - run: ./node_modules/.bin/tsx scripts/verify-release.ts --skip-neovim
+
+      - name: Attest release asset provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            dist/*.tgz
+            dist/*.cdx.json
+            dist/THIRD_PARTY_NOTICES.md
+            dist/SHA256SUMS
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          PRERELEASE: ${{ needs.validate.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          assets=(dist/*.tgz dist/*.cdx.json dist/THIRD_PARTY_NOTICES.md dist/SHA256SUMS)
+          if [ "$PRERELEASE" = "true" ]; then
+            gh release create "$TAG" "${assets[@]}" --verify-tag --title "gohtml-lsp $TAG" --notes-file dist/RELEASE_NOTES.md --prerelease
+          else
+            gh release create "$TAG" "${assets[@]}" --verify-tag --title "gohtml-lsp $TAG" --notes-file dist/RELEASE_NOTES.md
+          fi
+          gh release view "$TAG" --json isPrerelease,assets,url
+
+      - name: Verify published release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          node - "$TAG" "$VERSION" <<'NODE'
+          const { execFileSync } = require('node:child_process');
+          const tag = process.argv[2];
+          const version = process.argv[3];
+          const data = JSON.parse(execFileSync('gh', ['release', 'view', tag, '--json', 'isPrerelease,assets'], { encoding: 'utf8' }));
+          const names = data.assets.map((asset) => asset.name).sort();
+          const expected = [
+            'SHA256SUMS',
+            'THIRD_PARTY_NOTICES.md',
+            `gohtml-language-server-${version}.tgz`,
+            `gohtml-lsp-${version}.cdx.json`,
+            ...[
+              'linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64', 'win32-x64', 'win32-arm64',
+            ].map((label) => `gohtml-helper-${label}-${version}.tgz`),
+          ].sort();
+          if (JSON.stringify(names) !== JSON.stringify(expected)) {
+            throw new Error(`release assets mismatch: expected ${expected.join(', ')}, got ${names.join(', ')}`);
+          }
+          if (tag.includes('-rc.') && !data.isPrerelease) throw new Error(`RC release ${tag} must be marked prerelease`);
+          if (!tag.includes('-rc.') && data.isPrerelease) throw new Error(`final release ${tag} must not be marked prerelease`);
+          console.log(`verified release ${tag}: ${names.length} assets, prerelease=${data.isPrerelease}`);
+          NODE
