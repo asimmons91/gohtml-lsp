@@ -1,6 +1,6 @@
 # ADR-002: Inline JavaScript/TypeScript Contract
 
-- **Status:** Accepted — Gate 0 conditional pass, 2026-12-14
+- **Status:** Accepted — Gate 0 conditional pass, 2026-12-14; amended by [ADR-0005](0005-v1.3-editor-workspace-contract.md) for Phase 6/V1.3 project-wide TypeScript scope
 - **Date:** 2026-12-14
 
 ## Context
