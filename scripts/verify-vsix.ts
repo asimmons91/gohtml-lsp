@@ -201,8 +201,9 @@ export function verifyVsixArtifact(
   for (const needle of ['vscode-languageclient', 'gohtml-lsp-vscode-extension', 'Project license (MIT)']) {
     if (!notices.includes(needle)) throw new Error(`${asset}: bundled THIRD_PARTY_NOTICES.md missing ${needle}`);
   }
+  const normalizeText = (data: Buffer): string => data.toString('utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
   const rootNotices = fs.readFileSync(path.join(ROOT, 'THIRD_PARTY_NOTICES.md'));
-  if (!noticesData.equals(rootNotices)) {
+  if (normalizeText(noticesData) !== normalizeText(rootNotices)) {
     throw new Error(`${asset}: bundled THIRD_PARTY_NOTICES.md is out of date with repository THIRD_PARTY_NOTICES.md; regenerate notices before packaging`);
   }
 
