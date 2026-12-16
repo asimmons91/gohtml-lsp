@@ -32,3 +32,4 @@ The existing server already exposes LSP 3.17 over `--stdio`, UTF-16 positions, c
 - The repository carries a small extension package and pinned `@vscode/vsce`/`@vscode/test-electron`/`vscode-languageclient` tooling/dependencies; release inventory, notices, SBOM, and release notes now include extension components and runtime dependencies.
 - `.html` users must explicitly associate matching HTML files with language `gotmpl` and add `.html` to config; this avoids duplicate built-in HTML services but removes built-in HTML services for matching files.
 - No Marketplace auto-update exists in V1.2; upgrades are manual VSIX installs. Marketplace/Open VSX publication, multi-root support, web/virtual workspaces, and Alpine/musl remain future decisions rather than implied Phase 5 scope.
+- Future feature work keeps the GitHub Releases-only distribution model for now; expanding distribution channels or supported target classes requires a new decision/ADR.
