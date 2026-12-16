@@ -142,6 +142,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: node --no-warnings scripts/pack-binary.mjs --target ${{ matrix.label }}
+      - run: node --no-warnings scripts/pack-vscode.mjs --target ${{ matrix.label }}
 
       - uses: actions/upload-artifact@v7
         with:
@@ -184,6 +185,7 @@ jobs:
 
       - run: npm run pack:binary:finalize
       - run: npm run verify:binary -- --metadata-only
+      - run: npm run verify:vsix -- --metadata-only
 
       - uses: actions/upload-artifact@v7
         with:
@@ -211,7 +213,7 @@ jobs:
           - label: win32-arm64
             runner: windows-11-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -268,6 +270,11 @@ jobs:
       - run: npm run corpus:fetch
       - run: go -C .corpus/gophish mod download
       - run: npm run test:binary -- --target ${{ matrix.label }} --report binary-report-${{ matrix.label }}.json
+      - run: npm run verify:vsix -- --target ${{ matrix.label }}
+      - name: VS Code integration smoke (canonical VSIX)
+        env:
+          GOHTML_VSCODE_HEADLESS: '1'
+        run: npm run test:vscode:integration -- --vscode-version 1.148.0
       - name: Record binary verification measurements
         if: always()
         run: node scripts/binary-report-summary.mjs binary-report-${{ matrix.label }}.json
@@ -401,6 +408,12 @@ jobs:
             dist/gohtml-lsp-*-darwin-arm64
             dist/gohtml-lsp-*-win32-x64.exe
             dist/gohtml-lsp-*-win32-arm64.exe
+            dist/gohtml-lsp-*-vscode-linux-x64.vsix
+            dist/gohtml-lsp-*-vscode-linux-arm64.vsix
+            dist/gohtml-lsp-*-vscode-darwin-x64.vsix
+            dist/gohtml-lsp-*-vscode-darwin-arm64.vsix
+            dist/gohtml-lsp-*-vscode-win32-x64.vsix
+            dist/gohtml-lsp-*-vscode-win32-arm64.vsix
             dist/gohtml-lsp-*.cdx.json
             dist/THIRD_PARTY_NOTICES.md
             dist/SHA256SUMS
@@ -468,6 +481,7 @@ jobs:
             'THIRD_PARTY_NOTICES.md',
             `gohtml-lsp-${version}.cdx.json`,
             ...labels.map((label) => `gohtml-lsp-${version}-${label}${label.startsWith('win32-') ? '.exe' : ''}`),
+            ...labels.map((label) => `gohtml-lsp-${version}-vscode-${label}.vsix`),
           ].sort();
           if (JSON.stringify(names) !== JSON.stringify(expected)) {
             throw new Error(`release assets mismatch: expected ${expected.join(', ')}, got ${names.join(', ')}`);

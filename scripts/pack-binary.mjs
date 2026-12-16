@@ -6,6 +6,7 @@
 //   node --no-warnings scripts/pack-binary.mjs --all
 //   node --no-warnings scripts/pack-binary.mjs --finalize-only
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createWriteStream } from 'node:fs';
@@ -24,6 +25,7 @@ import {
   sha256File,
 } from './release-lib.mjs';
 import { fetchNodeRuntime, PINNED_NODE_VERSION } from './node-runtime.mjs';
+import { listZipEntries, readZipEntry } from './vsix-utils.mjs';
 import { collectNpmRuntimePackages } from './release-inventory.mjs';
 import { scanFileForSecrets } from './secret-scan.mjs';
 
@@ -164,12 +166,35 @@ export async function buildBinaryTarget(label) {
   }
 }
 
-export function finalizeBinaryRelease() {
+export function finalizeBinaryRelease(options = {}) {
   const version = assertManifests();
   const assets = expectedBinaryReleaseAssets(version);
   for (const executable of assets.executables) {
     const file = path.join(distDir, executable);
     if (!fs.existsSync(file)) throw new Error(`missing built executable: ${executable}`);
+  }
+  for (const vsix of assets.vsixs) {
+    const file = path.join(distDir, vsix);
+    if (!fs.existsSync(file)) throw new Error(`missing built VSIX: ${vsix}; run pack:vscode first`);
+    const target = TARGETS.find((candidate) => vsix === `gohtml-lsp-${version}-vscode-${candidate.label}.vsix`);
+    if (!target) throw new Error(`unexpected VSIX asset name: ${vsix}`);
+    const entries = listZipEntries(file);
+    const buildEntry = entries.find((entry) => entry.name === 'extension/resources/build-manifest.json');
+    if (!buildEntry) throw new Error(`${vsix}: missing extension/resources/build-manifest.json`);
+    const buildManifest = JSON.parse(readZipEntry(file, buildEntry).toString('utf8'));
+    if (buildManifest.version !== version || buildManifest.target !== target.label) {
+      throw new Error(`${vsix}: build manifest version/target mismatch`);
+    }
+    if (buildManifest.unsignedDarwin && !options.allowUnsignedDarwin) {
+      throw new Error(`${vsix}: unsigned Darwin development artifact is not publishable`);
+    }
+    const executableName = target.platform === 'win32' ? 'gohtml-lsp.exe' : 'gohtml-lsp';
+    const executableEntry = entries.find((entry) => entry.name === `extension/resources/bin/${target.label}/${executableName}`);
+    if (!executableEntry) throw new Error(`${vsix}: missing embedded target executable`);
+    const embeddedHash = crypto.createHash('sha256').update(readZipEntry(file, executableEntry)).digest('hex');
+    if (embeddedHash !== buildManifest.executableSha256) throw new Error(`${vsix}: embedded executable hash mismatch`);
+    const canonical = path.join(distDir, binaryExecutableName(version, target));
+    if (sha256File(canonical) !== embeddedHash) throw new Error(`${vsix}: embedded executable does not match canonical ${path.basename(canonical)}`);
   }
   execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'generate-notices.mjs'), '--check'], { cwd: ROOT, stdio: 'inherit' });
   fs.copyFileSync(path.join(ROOT, 'THIRD_PARTY_NOTICES.md'), path.join(distDir, assets.notices));
@@ -188,13 +213,13 @@ export function finalizeBinaryRelease() {
     hash: sha256File(path.join(distDir, name)),
   }));
   fs.writeFileSync(path.join(distDir, assets.checksums), formatChecksumManifest(checksums), 'utf8');
-  console.log(`Finalized binary release ${version}: ${assets.executables.length} executables + metadata in ${path.relative(process.cwd(), distDir)}`);
+  console.log(`Finalized binary release ${version}: ${assets.executables.length} executables + ${assets.vsixs.length} VSIXs + metadata in ${path.relative(process.cwd(), distDir)}`);
 }
 
 async function main() {
   const targets = all ? TARGETS.map((target) => target.label) : requestedTargets;
   if (finalizeOnly) {
-    finalizeBinaryRelease();
+    finalizeBinaryRelease({ allowUnsignedDarwin });
     return;
   }
   if (targets.length === 0) {
@@ -209,7 +234,7 @@ async function main() {
     console.warn('[pack-binary] skipping release metadata finalization because unsigned Darwin development artifacts were built');
     return;
   }
-  if (targets.length === TARGETS.length && assets.executables.every((name) => fs.existsSync(path.join(distDir, name)))) {
+  if (targets.length === TARGETS.length && [...assets.executables, ...assets.vsixs].every((name) => fs.existsSync(path.join(distDir, name)))) {
     finalizeBinaryRelease();
   }
 }

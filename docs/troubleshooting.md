@@ -154,6 +154,18 @@ Check stderr for `[gohtml-lsp] format.prettier is enabled but Prettier is not av
 - Extracted helpers are keyed by app version/target/helper hash and reused until replaced. Stale version/target/hash and TypeScript cache entries older than 24 hours are pruned automatically, with locks respected and unrelated directories left alone.
 - To reset, remove the gohtml-lsp cache directory. To uninstall, also remove the executable and the extracted plugin directory. No separate npm package/helper install needs removal.
 
+## Visual Studio Code extension
+
+- **No client/features in VS Code:** confirm the installed extension is `asimmons91.gohtml-lsp` (**Extensions** view or `code --list-extensions --show-versions`), the VSIX target matches the extension host OS/architecture, the folder is a trusted local single-root folder, and the file uses `.gotmpl`/`.gohtml`/`.tmpl`. Run `Gohtml: Check Setup` and inspect the **Go HTML Template LSP** Output Channel.
+- **`.html` files still use built-in HTML:** opt in on both sides — add `".html"` to `.gohtml-lsp.json` `templateExtensions` and add a workspace `.vscode/settings.json` `files.associations` entry such as `"**/templates/**/*.html": "gotmpl"` (patterns need the `**/` glob prefix; use `"**/*.html": "gotmpl"` only when all workspace HTML files are templates). The extension never attaches to language `html`; mapped files replace built-in HTML services.
+- **Executable/version/target errors:** `Gohtml: Show Manifest` reports the selected executable metadata. The extension requires a matching-version/target packaged executable; remove a stale `gohtmlLsp.executable` override or point it at a valid target executable. `Gohtml: Check Setup` reports helper extraction/path and cache issues; verify `GOHTML_CACHE_DIR`/`gohtmlLsp.cacheDir` permissions.
+- **Go/gopls unavailable in VS Code:** install Go 1.25–1.27 and `gopls` separately and ensure they are on the `PATH` visible to VS Code (GUI launches may not inherit shell PATH). `Gohtml: Check Setup` reports availability; the extension never installs them.
+- **Settings changes:** `gohtmlLsp.*` settings restart the language client after a short debounce; `.gohtml-lsp.json` reloads live through the server watcher. The extension does not read full server config from VS Code settings; use `.gohtml-lsp.json` and its JSON schema.
+- **No Marketplace/auto-update:** V1.2 VSIXs are installed only from GitHub Releases (`code --install-extension <vsix>` or **Install from VSIX…**); upgrade with a newer VSIX and uninstall with `code --uninstall-extension asimmons91.gohtml-lsp`. Marketplace/Open VSX is not a troubleshooting path.
+- **Remote/WSL/container:** install the matching target VSIX on the remote extension host; web/virtual workspaces, multi-root workspaces, Alpine/musl, BSD, and 32-bit targets are unsupported. Multi-root uses only the first workspace folder with a warning.
+- **Untitled buffers:** only `file:` documents are supported; save untitled template content to a file in the workspace before editing.
+- **Checksums/signing:** verify VSIX `SHA256SUMS` and `gh attestation verify` before installing; macOS builds are ad-hoc signed (Gatekeeper/quarantine guidance), Windows builds unsigned (SmartScreen guidance).
+
 ## Where to get help
 
 - Review [Known limitations](known-limitations.md) and [Compatibility matrix](compatibility.md) for supported platforms/toolchains and conservative behavior.

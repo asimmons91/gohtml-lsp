@@ -8,7 +8,8 @@
   },
   "workspaces": [
     "packages/protocol",
-    "packages/language-server"
+    "packages/language-server",
+    "packages/vscode"
   ],
   "scripts": {
     "generate:protocol": "node scripts/generate-protocol.mjs",
@@ -16,17 +17,17 @@
     "build:protocol": "npm run build -w @gohtml/protocol",
     "build:helper": "node scripts/build-helper.mjs",
     "build:server": "npm run build -w @gohtml/language-server",
-    "build": "npm run build:protocol && npm run build:helper && npm run build:server",
-    "typecheck": "npm run build:protocol && npm run typecheck -w @gohtml/protocol && npm run typecheck -w @gohtml/language-server",
+    "build": "npm run build:protocol && npm run build:helper && npm run build:server && npm run build:vscode",
+    "typecheck": "npm run build:protocol && npm run typecheck -w @gohtml/protocol && npm run typecheck -w @gohtml/language-server && npm run typecheck -w gohtml-lsp",
     "pretest": "npm run build && npm run check:protocol",
     "test:go": "go -C gohelper test ./...",
-    "test": "tsx --test packages/language-server/test/acceptance.test.ts packages/language-server/test/config.test.ts packages/language-server/test/helper.test.ts packages/language-server/test/lsp.test.ts packages/language-server/test/phase2.test.ts packages/language-server/test/prettier.test.ts packages/language-server/test/template.test.ts packages/language-server/test/tsconfig.test.ts packages/language-server/test/release.test.ts packages/language-server/test/phase4.test.ts",
+    "test": "tsx --test packages/language-server/test/acceptance.test.ts packages/language-server/test/config.test.ts packages/language-server/test/helper.test.ts packages/language-server/test/lsp.test.ts packages/language-server/test/phase2.test.ts packages/language-server/test/prettier.test.ts packages/language-server/test/template.test.ts packages/language-server/test/tsconfig.test.ts packages/language-server/test/release.test.ts packages/language-server/test/phase4.test.ts packages/vscode/test/phase5.test.ts",
     "test:neovim": "npm run build && tsx packages/language-server/scripts/test-neovim.ts",
     "test:all": "npm run typecheck && npm run test:go && npm test && npm run test:neovim",
     "pack:preview": "npm run build && node scripts/pack-preview.mjs",
     "test:pack": "npm run pack:preview && tsx scripts/verify-pack.ts",
     "pack:release": "npm run pack:binary",
-    "test:release": "npm run pack:binary:dev && npm run test:binary",
+    "test:release": "npm run pack:binary:dev && npm run test:binary -- --allow-unsigned-darwin && npm run verify:vsix -- --metadata-only --allow-unsigned-darwin",
     "verify:release": "npm run verify:binary",
     "version:set": "node scripts/set-version.mjs",
     "generate:sbom": "node scripts/generate-sbom.mjs",
@@ -39,16 +40,25 @@
     "test:platforms": "node scripts/build-platform-packages.mjs --all",
     "perf:measure": "npm run build && tsx scripts/measure-performance.ts",
     "pack:binary": "npm run build && node --no-warnings scripts/pack-binary.mjs --all",
-    "pack:binary:dev": "npm run build && node --no-warnings scripts/pack-binary.mjs --all --allow-unsigned-darwin && node --no-warnings scripts/pack-binary.mjs --finalize-only",
+    "pack:binary:dev": "npm run build && node --no-warnings scripts/pack-binary.mjs --all --allow-unsigned-darwin && node --no-warnings scripts/pack-vscode.mjs --all --allow-unsigned-darwin && node --no-warnings scripts/pack-binary.mjs --finalize-only --allow-unsigned-darwin",
     "pack:binary:finalize": "node --no-warnings scripts/pack-binary.mjs --finalize-only",
     "verify:binary": "tsx scripts/verify-binary.ts",
-    "test:binary": "tsx scripts/verify-binary.ts"
+    "test:binary": "tsx scripts/verify-binary.ts",
+    "build:vscode": "npm run build -w gohtml-lsp",
+    "pack:vscode": "npm run build && node --no-warnings scripts/pack-vscode.mjs --all",
+    "pack:vscode:dev": "npm run build && node --no-warnings scripts/pack-vscode.mjs --all --allow-unsigned-darwin",
+    "verify:vsix": "tsx scripts/verify-vsix.ts",
+    "test:vscode": "npm run build:vscode && tsx --test packages/vscode/test/phase5.test.ts",
+    "test:vscode:integration": "tsx scripts/test-vscode-integration.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
     "esbuild": "0.28.2",
     "prettier": "3.10.3",
     "tsx": "4.23.16",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "@vscode/vsce": "4.1.1",
+    "@vscode/test-electron": "3.1.0",
+    "ajv": "8.17.1"
   }
 }

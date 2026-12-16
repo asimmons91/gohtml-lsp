@@ -1,0 +1,137 @@
+{
+  "name": "gohtml-lsp",
+  "displayName": "Go HTML Template LSP",
+  "description": "Language support for Go html/template files with embedded HTML, CSS, and project-aware TypeScript/JavaScript.",
+  "version": "1.1.0-rc.1",
+  "publisher": "asimmons91",
+  "license": "MIT",
+  "type": "commonjs",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/asimmons91/gohtml-lsp.git"
+  },
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "gohtml-lsp runs project Go tooling and an embedded native helper; open a trusted workspace to use it."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "gohtml-lsp requires a local file workspace and a native target executable."
+    }
+  },
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onLanguage:gotmpl",
+    "onCommand:gohtmlLsp.restart",
+    "onCommand:gohtmlLsp.showManifest",
+    "onCommand:gohtmlLsp.checkSetup"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "gotmpl",
+        "aliases": [
+          "Go HTML Template",
+          "gotmpl"
+        ],
+        "extensions": [
+          ".gotmpl",
+          ".gohtml",
+          ".tmpl"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "gotmpl",
+        "scopeName": "source.gotmpl",
+        "path": "./syntaxes/gotmpl.tmLanguage.json",
+        "embeddedLanguages": {
+          "source.css": "css",
+          "source.js": "javascript",
+          "source.ts": "typescript"
+        }
+      }
+    ],
+    "jsonValidation": [
+      {
+        "fileMatch": [
+          ".gohtml-lsp.json"
+        ],
+        "url": "./schemas/gohtml-lsp.schema.json"
+      }
+    ],
+    "configuration": {
+      "title": "Go HTML Template LSP",
+      "properties": {
+        "gohtmlLsp.executable": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "Absolute or workspace-relative path to a `gohtml-lsp` executable override. Leave empty to use the executable bundled with this extension for the current OS/architecture."
+        },
+        "gohtmlLsp.helperPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "Optional path to a native Go helper binary. Sets `GOHTML_HELPER_BIN` for the language server; leave empty to use the embedded extracted helper or `PATH` fallback."
+        },
+        "gohtmlLsp.cacheDir": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "Optional cache directory for extracted helper/TypeScript assets. Sets `GOHTML_CACHE_DIR`; leave empty to use the platform default cache."
+        },
+        "gohtmlLsp.configPath": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "markdownDescription": "Optional project config path passed as `--config` instead of `<workspace root>/.gohtml-lsp.json`. Relative paths resolve against the workspace root."
+        },
+        "gohtmlLsp.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "scope": "window",
+          "description": "Trace LSP communication between VS Code and gohtml-lsp in the Go HTML Template LSP output channel."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "gohtmlLsp.restart",
+        "title": "Gohtml: Restart Language Server"
+      },
+      {
+        "command": "gohtmlLsp.showManifest",
+        "title": "Gohtml: Show Manifest"
+      },
+      {
+        "command": "gohtmlLsp.checkSetup",
+        "title": "Gohtml: Check Setup"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "vscode-languageclient": "12.0.0"
+  },
+  "devDependencies": {
+    "@types/vscode": "1.91.0"
+  }
+}

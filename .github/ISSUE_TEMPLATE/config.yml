@@ -9,6 +9,9 @@ contact_links:
   - name: Troubleshooting
     url: https://github.com/asimmons91/gohtml-lsp/blob/main/docs/troubleshooting.md
     about: Check health, helper/cache, Go/gopls, formatting, and platform signing fixes.
+  - name: VS Code extension setup
+    url: https://github.com/asimmons91/gohtml-lsp/blob/main/docs/vscode.md
+    about: Review GitHub Releases VSIX install, settings, .html opt-in, and troubleshooting for VS Code.
   - name: Compatibility matrix
     url: https://github.com/asimmons91/gohtml-lsp/blob/main/docs/compatibility.md
     about: Check supported OS/arch, Node, Go, Neovim, and gopls expectations.

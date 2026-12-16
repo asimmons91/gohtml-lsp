@@ -29,14 +29,28 @@ body:
       placeholder: go version go1.27.4 linux/amd64
     validations:
       required: true
+  - type: dropdown
+    id: editor
+    attributes:
+      label: Editor / client
+      options:
+        - Neovim
+        - Visual Studio Code (GitHub Releases VSIX)
+        - Other LSP client
+    validations:
+      required: true
   - type: input
     id: neovim_version
     attributes:
-      label: Neovim version
-      description: Output of `nvim --version`
+      label: Neovim version (Neovim users)
+      description: Output of `nvim --version`; leave blank for VS Code-only reports
       placeholder: NVIM v0.13.0
-    validations:
-      required: true
+  - type: input
+    id: vscode_version
+    attributes:
+      label: VS Code / extension version (VS Code users)
+      description: Output of `code --version` plus `code --list-extensions --show-versions`, extension target, and VSIX version
+      placeholder: Code 1.148.0, asimmons91.gohtml-lsp@1.2.0, linux-x64 VSIX
   - type: input
     id: gopls_version
     attributes:
@@ -48,7 +62,8 @@ body:
     attributes:
       label: Installation method
       options:
-        - GitHub Release standalone executable (V1.1)
+        - GitHub Release standalone executable (Neovim/generic LSP)
+        - GitHub Release VS Code VSIX
         - Source checkout / local development
         - V1 tarball/older install (legacy)
         - Other
@@ -65,14 +80,14 @@ body:
   - type: input
     id: cache_plugin
     attributes:
-      label: Helper cache / plugin extraction details
-      description: Cache directory (`GOHTML_CACHE_DIR` or default), extracted plugin path, and whether `--extract-plugin`/`--print-helper-path` succeeded
-      placeholder: ~/.cache/gohtml-lsp/1.1.0/linux-x64/<hash>/gohtml-go-helper; plugin at ~/.local/share/nvim/gohtml-lsp
+      label: Helper cache / plugin / VSIX details
+      description: Cache directory (`GOHTML_CACHE_DIR` or default), extracted plugin path, VSIX target/version, and whether `--extract-plugin`/`--print-helper-path` or `Gohtml: Check Setup` succeeded
+      placeholder: ~/.cache/gohtml-lsp/1.2.0/linux-x64/<hash>/gohtml-go-helper; plugin at ~/.local/share/nvim/gohtml-lsp; linux-x64 VSIX
   - type: textarea
     id: config
     attributes:
       label: Relevant config
-      description: Paste `.gohtml-lsp.json` and any relevant Neovim setup (redact secrets)
+      description: Paste `.gohtml-lsp.json` and relevant Neovim setup, VS Code settings (`gohtmlLsp.*`, workspace `files.associations`), or generic client config (redact secrets)
       render: json
   - type: textarea
     id: reproduction
@@ -86,7 +101,7 @@ body:
     id: diagnostics
     attributes:
       label: Logs and diagnostics
-      description: Output of `:checkhealth gohtml_lsp`, server stderr/logs, and diagnostics (redact secrets)
+      description: Output of `:checkhealth gohtml_lsp` or `Gohtml: Check Setup`/`Gohtml: Show Manifest`/Output Channel (Go HTML Template LSP), server stderr/logs, and diagnostics (redact secrets)
       render: text
   - type: checkboxes
     id: checks

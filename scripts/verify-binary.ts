@@ -22,10 +22,12 @@ import { checkLicenseInventory, collectNpmRuntimePackages, collectReleaseInvento
 import { generateNotices } from './generate-notices.mjs';
 import { validateSbom } from './generate-sbom.mjs';
 import { validateReleaseNotes } from './generate-release-notes.mjs';
+import { verifyVscodeReleaseMetadata } from './verify-vsix';
 import { scanDirectoryForSecrets, scanFileForSecrets } from './secret-scan.mjs';
 
 const args = process.argv.slice(2);
 const metadataOnly = args.includes('--metadata-only');
+const allowUnsignedDarwin = args.includes('--allow-unsigned-darwin');
 let targetArg: string | undefined;
 let reportArg: string | undefined;
 for (let i = 0; i < args.length; i++) {
@@ -211,6 +213,9 @@ function scanPackagingPayloadsForSecrets(): void {
   const pluginDir = path.join(ROOT, 'packages', 'nvim');
   ensure(fs.existsSync(pluginDir), `missing plugin payload for secret scan: ${path.relative(ROOT, pluginDir)}`);
   scanDirectoryForSecrets(pluginDir, 'packages/nvim');
+  const vscodeSourceDir = path.join(ROOT, 'packages', 'vscode', 'src');
+  ensure(fs.existsSync(vscodeSourceDir), `missing extension payload for secret scan: ${path.relative(ROOT, vscodeSourceDir)}`);
+  scanDirectoryForSecrets(vscodeSourceDir, 'packages/vscode/src');
   for (const pkg of collectNpmRuntimePackages()) {
     const dir = path.join(ROOT, pkg.packagePath);
     ensure(fs.existsSync(dir), `missing runtime dependency for secret scan: ${pkg.packagePath}`);
@@ -228,6 +233,12 @@ function verifyReleaseMetadata(version: string, assets: ReturnType<typeof expect
   }
   const executablesOnDisk = fs.readdirSync(distDir).filter((name) => /^gohtml-lsp-.*-(linux|darwin|win32)-(x64|arm64)(\.exe)?$/.test(name)).sort();
   assert.deepEqual(executablesOnDisk, assets.executables.slice().sort(), 'unexpected or missing executable asset set');
+  const vsixsOnDisk = fs.readdirSync(distDir).filter((name) => /^gohtml-lsp-.*-vscode-(linux|darwin|win32)-(x64|arm64)\.vsix$/.test(name)).sort();
+  assert.deepEqual(vsixsOnDisk, assets.vsixs.slice().sort(), 'unexpected or missing VSIX asset set');
+  const vsixVerification = verifyVscodeReleaseMetadata(version, {
+    allowUnsignedDarwin,
+    requireCanonicalExecutable: true,
+  });
   if (process.platform !== 'win32') {
     for (const name of assets.executables) {
       const file = path.join(distDir, name);
@@ -259,8 +270,12 @@ function verifyReleaseMetadata(version: string, assets: ReturnType<typeof expect
   assert.deepEqual(notesErrors, [], `release notes validation failed: ${notesErrors.join('; ')}`);
   for (const name of [...assets.uploadable, assets.releaseNotes]) {
     // The unmodified stock Node binary embeds PEM parser header literals; those
-    // are covered by the pinned Node checksum, while all text payloads are scanned in full.
-    const options = assets.executables.includes(name) ? { skipPatterns: ['private key'] } : {};
+    // are covered by the pinned Node checksum, while VSIX payload entries are
+    // scanned individually by verifyVscodeReleaseMetadata and all text payloads
+    // are scanned in full here.
+    const options = assets.executables.includes(name) || assets.vsixs.includes(name)
+      ? { skipPatterns: ['private key'] }
+      : {};
     scanFileForSecrets(path.join(distDir, name), `dist/${name}`, options);
   }
   return {
@@ -273,6 +288,8 @@ function verifyReleaseMetadata(version: string, assets: ReturnType<typeof expect
     },
     sbomComponents: sbom.components.length,
     executableSizes: Object.fromEntries(assets.executables.map((name) => [name, fs.statSync(path.join(distDir, name)).size])),
+    vsixSizes: Object.fromEntries(vsixVerification.map((item) => [item.asset, item.sizeBytes])),
+    vsixVerification: vsixVerification.map((item) => ({ target: item.target, entries: item.entryCount, executableSha256: item.executableSha256, unsignedDarwin: item.unsignedDarwin })),
   };
 }
 

@@ -60,9 +60,19 @@ Diagnostics are deduplicated and published by one transport per client:
 
 Clients advertising pull diagnostics (`textDocument.diagnostic`/`workspace.diagnostics`, including Neovim 0.12+) receive pull diagnostics and no duplicate push publications. Older clients (Neovim 0.11) receive push diagnostics. The server never uses both transports for one client and refreshes results when indexing/config changes complete.
 
+## Visual Studio Code extension
+
+The GitHub-Releases-only VS Code extension (`asimmons91.gohtml-lsp`) is a thin `vscode-languageclient` front end over the same standalone executable; see [Visual Studio Code extension](vscode.md) for install/upgrade/uninstall and complete settings/commands. Key behavior matches Neovim:
+
+- Activates on language `gotmpl` for `.gotmpl`/`.gohtml`/`.tmpl`; provides completion/hover/signature help/definition/references/rename/code actions/symbols/folding/links/diagnostics/formatting through VS Code's standard LSP providers. It does not spawn/attach `gopls` to template buffers and does not install format-on-save.
+- Minimal `gohtmlLsp.*` settings cover executable/helper/cache/config-path overrides and LSP trace; `.gohtml-lsp.json` remains the full canonical project config with JSON schema validation. Settings changes restart the client; project config reloads live.
+- Commands: `Gohtml: Restart Language Server`, `Gohtml: Show Manifest`, and `Gohtml: Check Setup` (setup report in the **Go HTML Template LSP** Output Channel covering version/target, helper, Go/gopls, config, multi-root warning, and `.html` opt-in guidance).
+- `.html` opt-in requires both `.html` in `templateExtensions` and workspace-scoped `files.associations` mapping to `gotmpl` (for example `"**/templates/**/*.html": "gotmpl"`); the extension never attaches to VS Code's built-in `html` language. Matching files lose built-in HTML language services; unmatched HTML files stay ordinary `html`.
+- Workspace scope: single-root only (multi-root warns and uses the first folder only); restricted/untrusted and virtual workspaces are unsupported; remote/WSL/container hosts are best-effort when the matching target VSIX is installed there. Web/virtual/Alpine/musl/BSD/32-bit targets are unsupported. Open a trusted local folder.
+
 ## Formatting
 
-Formatting is **opt-in and off by default**. `documentFormattingProvider` is advertised but returns no edits while `format.enabled` is false, so enabling formatting in config can take effect without restarting.
+Formatting is **opt-in and off by default**. `documentFormattingProvider` is advertised but returns no edits while `format.enabled` is false, so enabling formatting in config can take effect without restarting. Neither the Neovim plugin nor the VS Code extension installs format-on-save; VS Code's user `editor.formatOnSave` setting only triggers requests when you enable it and the server returns edits.
 
 - Enable `format.enabled: true` in `.gohtml-lsp.json` (see [Configuration](configuration.md#formatting)).
 - The built-in formatter is conservative: line-based indentation that preserves template action bytes, raw blocks (`<script>`, `<style>`, `<pre>`, `<textarea>`), CRLF, and custom delimiters. Parse errors produce no edit; unsafe edits are refused.
@@ -79,7 +89,7 @@ Minimal setup:
 vim.opt.runtimepath:prepend(vim.fn.expand('~/.local/share/nvim/gohtml-lsp'))
 
 require('gohtml').setup({
-  cmd = { '/absolute/path/to/gohtml-lsp-1.1.0-linux-x64', '--stdio' },
+  cmd = { '/absolute/path/to/gohtml-lsp-1.2.0-linux-x64', '--stdio' },
 })
 ```
 
@@ -189,6 +199,7 @@ Flag details:
 ## Related docs
 
 - [Install and platform setup](install.md)
+- [Visual Studio Code extension](vscode.md)
 - [Configuration](configuration.md)
 - [Troubleshooting](troubleshooting.md)
 - [Known limitations](known-limitations.md)

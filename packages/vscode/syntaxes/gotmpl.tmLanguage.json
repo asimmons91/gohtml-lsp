@@ -1,0 +1,76 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Go HTML Template",
+  "scopeName": "source.gotmpl",
+  "patterns": [
+    { "include": "#template-action" },
+    { "include": "text.html.basic" }
+  ],
+  "repository": {
+    "template-action": {
+      "name": "meta.action.template.gotmpl",
+      "begin": "\\{\\{-?",
+      "end": "-?\\}\\}",
+      "beginCaptures": {
+        "0": { "name": "punctuation.definition.action.begin.gotmpl" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.definition.action.end.gotmpl" }
+      },
+      "patterns": [
+        { "include": "#template-comment" },
+        { "include": "#template-string" },
+        { "include": "#template-keyword" },
+        { "include": "#template-variable" },
+        { "include": "#template-number" },
+        { "include": "#template-operator" }
+      ]
+    },
+    "template-comment": {
+      "name": "comment.block.template.gotmpl",
+      "begin": "/\\*",
+      "end": "\\*/"
+    },
+    "template-string": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.gotmpl",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            { "name": "constant.character.escape.gotmpl", "match": "\\\\." }
+          ]
+        },
+        {
+          "name": "string.quoted.single.gotmpl",
+          "begin": "'",
+          "end": "'",
+          "patterns": [
+            { "name": "constant.character.escape.gotmpl", "match": "\\\\." }
+          ]
+        },
+        {
+          "name": "string.quoted.raw.gotmpl",
+          "begin": "`",
+          "end": "`"
+        }
+      ]
+    },
+    "template-keyword": {
+      "name": "keyword.control.template.gotmpl",
+      "match": "\\b(?:if|else|end|range|with|template|block|define|break|continue)\\b"
+    },
+    "template-variable": {
+      "name": "variable.other.template.gotmpl",
+      "match": "\\$[A-Za-z_][A-Za-z0-9_]*"
+    },
+    "template-number": {
+      "name": "constant.numeric.template.gotmpl",
+      "match": "\\b(?:0[xX][0-9a-fA-F]+|0[oO][0-7]+|0[bB][01]+|\\d+(?:\\.\\d+)?)\\b"
+    },
+    "template-operator": {
+      "name": "keyword.operator.template.gotmpl",
+      "match": "(?:\\|\\||&&|==|!=|<=|>=|:=|\\||\\.)"
+    }
+  }
+}

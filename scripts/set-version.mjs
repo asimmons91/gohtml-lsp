@@ -42,6 +42,10 @@ for (const target of TARGETS) {
 }
 write(paths.server, server);
 
+const vscode = readJson(paths.vscode);
+vscode.version = version;
+write(paths.vscode, vscode);
+
 for (const target of TARGETS) {
   const file = path.join(platformPackageDir(target.label), 'package.json');
   const manifest = readJson(file);
@@ -55,6 +59,7 @@ lock.packages ??= {};
 lock.packages[''] ??= {};
 lock.packages[''].version = version;
 if (lock.packages['packages/protocol']) lock.packages['packages/protocol'].version = version;
+if (lock.packages['packages/vscode']) lock.packages['packages/vscode'].version = version;
 if (lock.packages['packages/language-server']) {
   lock.packages['packages/language-server'].version = version;
   lock.packages['packages/language-server'].optionalDependencies ??= {};

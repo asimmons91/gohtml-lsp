@@ -17,6 +17,7 @@ import {
   validateManifests,
   validateServerPackage,
   verifyChecksumManifest,
+  vscodeVsixName,
 } from '../../../scripts/release-lib.mjs';
 import { checkLicenseInventory, collectReleaseInventory } from '../../../scripts/release-inventory.mjs';
 import { expectedNodeBinarySha256 } from '../../../scripts/node-runtime.mjs';
@@ -50,19 +51,31 @@ test('binary release asset contract lists six executables and metadata', () => {
     `gohtml-lsp-${version}-win32-x64.exe`,
     `gohtml-lsp-${version}-win32-arm64.exe`,
   ]);
+  assert.deepEqual(assets.vsixs, [
+    `gohtml-lsp-${version}-vscode-linux-x64.vsix`,
+    `gohtml-lsp-${version}-vscode-linux-arm64.vsix`,
+    `gohtml-lsp-${version}-vscode-darwin-x64.vsix`,
+    `gohtml-lsp-${version}-vscode-darwin-arm64.vsix`,
+    `gohtml-lsp-${version}-vscode-win32-x64.vsix`,
+    `gohtml-lsp-${version}-vscode-win32-arm64.vsix`,
+  ]);
   assert.equal(binaryExecutableName(version, 'linux-x64'), `gohtml-lsp-${version}-linux-x64`);
   assert.equal(binaryExecutableName(version, 'win32-arm64'), `gohtml-lsp-${version}-win32-arm64.exe`);
+  assert.equal(vscodeVsixName(version, 'linux-x64'), `gohtml-lsp-${version}-vscode-linux-x64.vsix`);
+  assert.equal(vscodeVsixName(version, 'win32-arm64'), `gohtml-lsp-${version}-vscode-win32-arm64.vsix`);
   assert.equal(assets.sbom, `gohtml-lsp-${version}.cdx.json`);
   assert.equal(assets.notices, 'THIRD_PARTY_NOTICES.md');
   assert.equal(assets.checksums, 'SHA256SUMS');
   assert.deepEqual(assets.uploadable, [
     ...assets.executables,
+    ...assets.vsixs,
     `gohtml-lsp-${version}.cdx.json`,
     'THIRD_PARTY_NOTICES.md',
     'SHA256SUMS',
   ]);
   assert.deepEqual(assets.checksummed, [
     ...assets.executables,
+    ...assets.vsixs,
     `gohtml-lsp-${version}.cdx.json`,
     'THIRD_PARTY_NOTICES.md',
   ]);
@@ -177,6 +190,8 @@ test('SBOM, license inventory, notices, and release notes cover all shipped runt
   assert.match(notices, /@gohtml\/language-server/);
   assert.match(notices, /@gohtml\/helper-linux-x64/);
   assert.match(notices, /gohtml-lsp-neovim-plugin/);
+  assert.match(notices, /gohtml-lsp-vscode-extension/);
+  assert.match(notices, /vscode-languageclient/);
   assert.match(notices, /golang\.org\/x\/tools/);
   assert.match(notices, /go-html-template-escaping-fork/);
   assert.match(notices, /BSD-3-Clause/);
@@ -209,6 +224,8 @@ test('SBOM, license inventory, notices, and release notes cover all shipped runt
   assert.ok(names.includes('@gohtml/language-server'));
   assert.ok(names.includes('@gohtml/helper-win32-arm64'));
   assert.ok(names.includes('gohtml-lsp-neovim-plugin'));
+  assert.ok(names.includes('gohtml-lsp-vscode-extension'));
+  assert.ok(names.includes('vscode-languageclient'));
   assert.ok(names.includes('golang.org/x/tools'));
   assert.ok(names.includes('go-html-template-escaping-fork'));
   assert.ok(names.includes('node'));
@@ -268,8 +285,12 @@ test('SBOM, license inventory, notices, and release notes cover all shipped runt
     /missing required content: Library\/Caches\/gohtml-lsp/,
   );
   assert.match(notes, /expected one SHA256SUMS entry/);
+  assert.match(notes, new RegExp(`gohtml-lsp-${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-vscode-linux-x64\\.vsix`));
+  assert.match(notes, /code --install-extension/);
+  assert.match(notes, /Marketplace/);
+  assert.match(notes, /VS Code/);
   const baseNotes = generateReleaseNotes(version, { repository: 'example/repo', base: 'HEAD' });
-  assert.match(baseNotes, /Initial V1\.1 single-binary release\./);
+  assert.match(baseNotes, /Initial V1\.2 single-binary and VS Code extension release\./);
   assert.deepEqual(validateReleaseNotes(baseNotes, version), []);
   assert.throws(() => generateReleaseNotes(version, { repository: 'example/repo', base: 'no-such-ref-for-test' }), /invalid release-notes base ref/);
 });
@@ -294,16 +315,24 @@ test('V1.1 documentation reflects single-binary distribution, plugin extraction,
   assert.ok(!/templateExtensions = \[\]/.test(readme), 'README must not misuse gohtml-lsp templateExtensions for gopls exclusion');
   const rootReadme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
   assert.match(rootReadme, /AI agents and opencode/i);
-  for (const doc of ['install.md', 'configuration.md', 'usage.md', 'troubleshooting.md']) {
+  for (const doc of ['install.md', 'configuration.md', 'usage.md', 'troubleshooting.md', 'vscode.md']) {
     assert.ok(fs.existsSync(path.join(ROOT, 'docs', doc)), `missing end-user doc: docs/${doc}`);
   }
   assert.ok(fs.existsSync(path.join(ROOT, 'packages', 'nvim', 'README.md')));
   assert.ok(fs.existsSync(path.join(ROOT, 'packages', 'nvim', 'doc', 'gohtml-lsp.txt')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'packages', 'vscode', 'README.md')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'packages', 'vscode', 'schemas', 'gohtml-lsp.schema.json')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'packages', 'vscode', 'syntaxes', 'gotmpl.tmLanguage.json')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'adr', '0004-vscode-extension-distribution.md')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'phase-5-report.md')));
   const compatibility = fs.readFileSync(path.join(ROOT, 'docs', 'compatibility.md'), 'utf8');
   assert.match(compatibility, /26\.13\.1/);
   assert.match(compatibility, /1\.25.?1\.27/);
   assert.match(compatibility, /0\.11.?0\.13/);
   assert.match(compatibility, /--extract-plugin/);
+  assert.match(compatibility, /1\.91\.0/);
+  assert.match(compatibility, /1\.148\.0/);
+  assert.match(compatibility, /vscode-linux-x64\.vsix/);
   assert.match(compatibility, /Go 1\.25–1\.27.*installed separately/i);
   const roadmap = fs.readFileSync(path.join(ROOT, 'docs', 'roadmap.md'), 'utf8');
   assert.ok(!/templateExtensions = \[\]/.test(roadmap), 'roadmap must not recommend clearing gohtml-lsp templateExtensions for gopls');
@@ -311,6 +340,8 @@ test('V1.1 documentation reflects single-binary distribution, plugin extraction,
   assert.match(checklist, /perf:measure/);
   assert.match(checklist, /pack:binary/);
   assert.match(checklist, /codesign --verify/);
+  assert.match(checklist, /pack:vscode/);
+  assert.match(checklist, /VS Code/);
   assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'adr', '0003-single-binary-distribution.md')));
   assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'phase-4-report.md')));
   assert.ok(fs.existsSync(path.join(ROOT, 'docs', 'known-limitations.md')));
@@ -349,6 +380,11 @@ test('binary release and CI workflows enforce build matrix, canonical clean-inst
   assert.match(release, /all_releases=\$\(gh api/);
   assert.match(release, /build-binaries/);
   assert.match(release, /pack-binary\.mjs --target/);
+  assert.match(release, /pack-vscode\.mjs --target/);
+  assert.match(release, /verify:vsix -- --metadata-only/);
+  assert.match(release, /gohtml-lsp-\*-vscode-linux-x64\.vsix/);
+  assert.match(release, /gohtml-lsp-\*-vscode-win32-arm64\.vsix/);
+  assert.match(release, /vscode-\$\{label\}\.vsix/);
   assert.match(release, /pack:binary:finalize/);
   assert.match(release, /verify:binary -- --metadata-only/);
   assert.match(release, /clean-install canonical/);
@@ -376,6 +412,12 @@ test('binary release and CI workflows enforce build matrix, canonical clean-inst
   assert.match(ci, /windows-11-arm/);
   assert.match(ci, /nvim-win-arm64\.zip/);
   assert.match(ci, /pack-binary\.mjs --target/);
+  assert.match(ci, /pack-vscode\.mjs --target/);
+  assert.match(ci, /verify:vsix/);
+  assert.match(ci, /vscode-compat/);
+  assert.match(ci, /test:vscode:integration/);
+  assert.match(ci, /vscode: '1\.91\.0'/);
+  assert.match(ci, /vscode: '1\.148\.0'/);
   assert.match(ci, /test:binary/);
   assert.match(ci, /golang\.org\/x\/tools\/gopls@v0\.25\.0/);
   assert.match(ci, /golang\.org\/x\/tools\/gopls@\$\{\{ matrix\.gopls \}\}/);
@@ -401,7 +443,11 @@ test('binary release and CI workflows enforce build matrix, canonical clean-inst
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.match(pkg.scripts['pack:binary:dev'], /--allow-unsigned-darwin/);
   assert.match(pkg.scripts['pack:binary:dev'], /--finalize-only/);
-  assert.equal(pkg.scripts['test:release'], 'npm run pack:binary:dev && npm run test:binary');
+  assert.match(pkg.scripts['test:release'], /pack:binary:dev/);
+  assert.match(pkg.scripts['test:release'], /test:binary/);
+  assert.match(pkg.scripts['test:release'], /verify:vsix/);
+  assert.match(pkg.scripts['pack:vscode'], /pack-vscode\.mjs --all/);
+  assert.match(pkg.scripts['pack:vscode:dev'], /--allow-unsigned-darwin/);
 });
 
 test('issue templates collect V1.1 executable/runtime details without requiring a user Node install', () => {
@@ -411,9 +457,13 @@ test('issue templates collect V1.1 executable/runtime details without requiring 
   assert.match(bug, /gohtml-lsp version and executable target/i);
   assert.match(bug, /embedded Node runtime/i);
   assert.match(bug, /--extract-plugin|--print-helper-path/);
+  assert.match(bug, /Visual Studio Code/);
+  assert.match(bug, /vscode_version/);
+  assert.match(bug, /VS Code VSIX/);
   const feature = fs.readFileSync(path.join(ROOT, '.github', 'ISSUE_TEMPLATE', 'feature_request.yml'), 'utf8');
   assert.match(feature, /embedded Node/i);
   assert.match(feature, /Go, gopls, (?:and )?Neovim|Go\/gopls\/Neovim/i);
   const config = fs.readFileSync(path.join(ROOT, '.github', 'ISSUE_TEMPLATE', 'config.yml'), 'utf8');
   assert.match(config, /V1\.1 limitations/);
+  assert.match(config, /docs\/vscode\.md/);
 });

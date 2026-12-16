@@ -12,6 +12,13 @@ export interface ReleaseTarget {
 export const TARGETS: readonly ReleaseTarget[];
 export const SERVER_PACKAGE_DIR: string;
 export const PROTOCOL_PACKAGE_DIR: string;
+export const VSCODE_PACKAGE_DIR: string;
+export const EXTENSION_PUBLISHER: string;
+export const EXTENSION_NAME: string;
+export const EXTENSION_ID: string;
+export const VSCODE_ENGINE: string;
+export const VSCODE_MIN_VERSION: string;
+export const VSCODE_TEST_STABLE_VERSION: string;
 
 export interface ParsedReleaseTag {
   tag: string;
@@ -45,6 +52,7 @@ export function getReleaseVersion(): string;
 export function expectedReleaseAssets(version: string): ReleaseAssets;
 export interface BinaryReleaseAssets {
   executables: string[];
+  vsixs: string[];
   sbom: string;
   notices: string;
   checksums: string;
@@ -53,6 +61,7 @@ export interface BinaryReleaseAssets {
   checksummed: string[];
 }
 export function binaryExecutableName(version: string, targetOrLabel: string | ReleaseTarget): string;
+export function vscodeVsixName(version: string, targetOrLabel: string | ReleaseTarget): string;
 export function expectedBinaryReleaseAssets(version: string): BinaryReleaseAssets;
 export function platformPackageDir(label: string): string;
 export function manifestPaths(): {
@@ -60,6 +69,7 @@ export function manifestPaths(): {
   lock: string;
   protocol: string;
   server: string;
+  vscode: string;
   platforms: { target: ReleaseTarget; file: string }[];
 };
 export function validateManifests(expectedVersion?: string): string[];
