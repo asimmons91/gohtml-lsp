@@ -86,7 +86,22 @@ test('Phase 5 VS Code settings, args, env, and workspace configuration filtering
   assert.equal(baseEnv.GOHTML_HELPER_BIN, undefined);
   const untouched = buildServerEnv({ GOHTML_HELPER_BIN: '/existing' }, normalizeSettings({}));
   assert.equal(untouched.GOHTML_HELPER_BIN, '/existing');
-  assert.deepEqual(workspaceConfigurationResponse([{ section: 'gohtmlLsp' }, { section: 'other' }]), [{}, {}]);
+  assert.deepEqual(
+    workspaceConfigurationResponse(
+      [
+        { section: 'gohtmlLsp' },
+        { section: 'gohtmlLsp.executable' },
+        { section: 'html.customData' },
+        { section: 'other' },
+      ],
+      [{}, {}, ['custom.json'], { value: 1 }],
+    ),
+    [{}, {}, ['custom.json'], { value: 1 }],
+  );
+  assert.deepEqual(
+    workspaceConfigurationResponse([{ section: 'html.customData' }, { section: 'other' }]),
+    [[], undefined],
+  );
   assert.deepEqual(selectPrimaryWorkspaceFolder([{ uri: { scheme: 'file' } }, { uri: { scheme: 'file' } }]), {
     folder: { uri: { scheme: 'file' } },
     multiRoot: true,

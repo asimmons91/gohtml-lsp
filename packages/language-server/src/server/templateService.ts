@@ -229,14 +229,7 @@ export function createTemplateServicePlugin(
             await waitForHelperConfig();
             const uri = sourceUriOf(context, document.uri);
             const result = await helper.hover({ uri, text, position });
-            if (!result.contents) {
-              if (process.env.GOHTML_LSP_DEBUG) {
-                console.error(
-                  `[gohtml-template] hover empty status=${String(result.status)} reason=${String(result.reason ?? '')} position=${JSON.stringify(position)} uri=${uri}`,
-                );
-              }
-              return undefined;
-            }
+            if (!result.contents) return undefined;
             const hover: Hover = {
               contents: { kind: 'markdown', value: result.contents },
             };

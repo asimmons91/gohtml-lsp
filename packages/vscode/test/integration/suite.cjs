@@ -50,8 +50,15 @@ async function completionLabels(uri, position, timeoutMs = 30_000) {
     `completion at ${position.line}:${position.character}`,
     async () => {
       const result = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', uri, position);
-      const labels = (result?.items ?? result ?? []).map((item) => (typeof item.label === 'string' ? item.label : item.label?.label));
-      return labels.includes('Email') ? labels : undefined;
+      const items = result?.items ?? result ?? [];
+      const labels = items.map((item) => (typeof item.label === 'string' ? item.label : item.label?.label));
+      const match = items.find((item) => (typeof item.label === 'string' ? item.label : item.label?.label) === 'Email');
+      // Require the Go field completion (not a generic word-based suggestion).
+      if (!match) throw new Error(`completion missing Email at ${position.line}:${position.character}: ${JSON.stringify(labels.slice(0, 30))}`);
+      if (match.kind !== vscode.CompletionItemKind.Field) {
+        throw new Error(`Email completion kind=${String(match.kind)} detail=${JSON.stringify(match.detail)} expected=${String(vscode.CompletionItemKind.Field)}`);
+      }
+      return labels;
     },
     timeoutMs,
     250,
@@ -85,7 +92,7 @@ async function run() {
     assert.equal(page.languageId, 'gotmpl');
     summary.checks.language = true;
 
-    const completionPos = positionFor(pageText, '.User.}}', '.User.'.length);
+    const completionPos = positionFor(pageText, '{{.User.}}', -2);
     const labels = await completionLabels(page.uri, completionPos);
     assert.ok(labels.includes('Email'), `completion missing Email: ${JSON.stringify(labels.slice(0, 20))}`);
     summary.checks.completion = true;
@@ -167,7 +174,7 @@ async function run() {
     const optInHtmlText = fs.readFileSync(optInHtmlPath, 'utf8');
     const optInHtml = await openDocument(optInHtmlPath);
     assert.equal(optInHtml.languageId, 'gotmpl', 'workspace files.associations must map html-opt/*.html to gotmpl');
-    await completionLabels(optInHtml.uri, positionFor(optInHtmlText, '.User.}}', '.User.'.length));
+    await completionLabels(optInHtml.uri, positionFor(optInHtmlText, '{{.User.}}', -2));
     summary.checks.htmlOptIn = true;
 
     // Opt-in formatting through live project config reload.
@@ -198,16 +205,7 @@ async function run() {
     // Settings changes restart the language client; the extension must remain functional.
     await vscode.workspace.getConfiguration('gohtmlLsp').update('trace.server', 'verbose', vscode.ConfigurationTarget.Workspace);
     await sleep(1000);
-    await waitFor(
-      'completion after settings restart',
-      async () => {
-        const current = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', page.uri, completionPos);
-        const currentLabels = (current?.items ?? current ?? []).map((item) => (typeof item.label === 'string' ? item.label : item.label?.label));
-        return currentLabels.includes('Email') ? currentLabels : undefined;
-      },
-      30_000,
-      300,
-    );
+    await completionLabels(page.uri, completionPos);
     summary.checks.settingsRestart = true;
 
     const cacheDir = process.env.GOHTML_CACHE_DIR;

@@ -333,9 +333,22 @@ async function startClientInternal(): Promise<boolean> {
     initializationOptions: undefined,
     middleware: {
       workspace: {
-        configuration: (params) => {
+        configuration: async (params, _token, next) => {
           const items = Array.isArray((params as { items?: unknown[] }).items) ? (params as { items: unknown[] }).items : [];
-          return Promise.resolve(workspaceConfigurationResponse(items));
+          const needsDelegate = items.some((item) => {
+            const section = item && typeof item === 'object' ? (item as { section?: unknown }).section : undefined;
+            return typeof section === 'string' && section !== 'gohtmlLsp' && !section.startsWith('gohtmlLsp.');
+          });
+          let delegated: unknown[] | undefined;
+          if (needsDelegate) {
+            try {
+              const result = await next(params, _token);
+              if (Array.isArray(result)) delegated = result;
+            } catch (error) {
+              log('warn', `workspace/configuration delegation failed: ${error instanceof Error ? error.message : String(error)}`);
+            }
+          }
+          return workspaceConfigurationResponse(items, delegated);
         },
       },
     },

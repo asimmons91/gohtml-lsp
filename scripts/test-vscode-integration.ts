@@ -57,14 +57,22 @@ function sanitizedEnvironment(tempRoot: string, extra: NodeJS.ProcessEnv): NodeJ
   const cleanDirs = dirs.filter((dir) => !commandExists(dir, hidden));
   const allowedBin = path.join(tempRoot, 'bin');
   fs.mkdirSync(allowedBin, { recursive: true });
+  let copiedGoSource: string | undefined;
   for (const name of keep) {
     const sourceDir = dirs.find((dir) => fs.existsSync(path.join(dir, name)));
     if (!sourceDir) continue;
+    // Keep the original directory on PATH when it is already clean; copying a
+    // Go toolchain binary (especially go.exe on Windows) breaks GOROOT lookup.
+    if (cleanDirs.includes(sourceDir)) continue;
     const source = path.join(sourceDir, name);
     const destination = path.join(allowedBin, name);
     try {
-      if (process.platform === 'win32') fs.copyFileSync(source, destination);
-      else fs.symlinkSync(source, destination);
+      if (process.platform === 'win32') {
+        fs.copyFileSync(source, destination);
+        if (name === 'go.exe') copiedGoSource = source;
+      } else {
+        fs.symlinkSync(source, destination);
+      }
     } catch {
       // best effort
     }
@@ -75,6 +83,10 @@ function sanitizedEnvironment(tempRoot: string, extra: NodeJS.ProcessEnv): NodeJ
     PATH: sanitizedPath,
     ...extra,
   };
+  if (copiedGoSource) {
+    const goroot = spawnSync(copiedGoSource, ['env', 'GOROOT'], { encoding: 'utf8' });
+    if (goroot.status === 0 && goroot.stdout.trim()) env.GOROOT = goroot.stdout.trim();
+  }
   for (const hiddenName of hidden) {
     for (const dir of sanitizedPath.split(path.delimiter)) {
       if (fs.existsSync(path.join(dir, hiddenName))) {
@@ -201,7 +213,6 @@ async function main(): Promise<void> {
       ?? resolveCliPathFromVSCodeExecutablePath(vscodeExecutable, cliPlatform as any);
     const env = sanitizedEnvironment(tempRoot, {
       GOHTML_CACHE_DIR: cacheDir,
-      GOHTML_LSP_DEBUG: '1',
       GOHTML_VSCODE_TEST_FIXTURE: fixture,
       GOHTML_VSCODE_TEST_VERSION: version,
       GOHTML_VSCODE_TEST_RESULT: resultFile,

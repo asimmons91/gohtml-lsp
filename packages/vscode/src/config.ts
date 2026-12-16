@@ -223,14 +223,30 @@ export function validateBuildManifest(
   return errors;
 }
 
+function configurationSection(item: unknown): string {
+  if (!item || typeof item !== 'object') return '';
+  const section = (item as { section?: unknown }).section;
+  return typeof section === 'string' ? section : '';
+}
+
 /**
  * The extension intentionally does not contribute server configuration values
- * through workspace/configuration. Returning empty objects keeps the project
- * `.gohtml-lsp.json` layer canonical and avoids leaking extension-only keys
- * (`executable`, `helperPath`, `cacheDir`, etc.) into the server config parser.
+ * through workspace/configuration. Returning empty objects for `gohtmlLsp`
+ * sections keeps the project `.gohtml-lsp.json` layer canonical and avoids
+ * leaking extension-only keys (`executable`, `helperPath`, `cacheDir`, etc.)
+ * into the server config parser. Requests for unrelated sections (notably
+ * `html.customData` from the embedded HTML service) are delegated to VS Code
+ * defaults so embedded language services keep working.
  */
-export function workspaceConfigurationResponse(items: unknown[]): Record<string, unknown>[] {
-  return items.map(() => ({}));
+export function workspaceConfigurationResponse(items: unknown[], delegated?: unknown[]): unknown[] {
+  return items.map((item, index) => {
+    const section = configurationSection(item);
+    if (section === 'gohtmlLsp' || section.startsWith('gohtmlLsp.')) return {};
+    const value = delegated?.[index];
+    if (value !== undefined) return value;
+    if (section.endsWith('customData')) return [];
+    return undefined;
+  });
 }
 
 export function findExecutableOnPath(

@@ -5,7 +5,6 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"gohtml-lsp/gohelper/internal/position"
@@ -198,22 +197,16 @@ func (m *Manager) Hover(uri, text string, protoPos protocol.Position) protocol.H
 			sites := index.SitesByFile[filePath]
 			site := chooseSite(sites, filePath)
 			if site == nil {
-				return protocol.HoverResult{Status: "unknown", Reason: fmt.Sprintf("no dot type available for this template file (no site; sites=%d sets=%d keys=%q setKeys=%q)", len(sites), len(index.SetsByFile[filePath]), debugMatchingKeys(index.SitesByFile, filePath), debugMatchingKeys(index.SetsByFile, filePath))}
+				return protocol.HoverResult{Status: "unknown", Reason: "no dot type available for this template file"}
 			}
 			base := typeSet{}
-			env, flowOK := flowEnvAt()
-			if flowOK {
+			if env, ok := flowEnvAt(); ok {
 				base = env.dot
 			} else if site.RootType != nil {
 				base = typeSetOf(site.RootType)
 			}
 			if base.empty() {
-				set := primarySetForFile(index, filePath)
-				setSites := 0
-				if set != nil {
-					setSites = len(set.Sites)
-				}
-				return protocol.HoverResult{Status: "unknown", Reason: fmt.Sprintf("no dot type available for this template file (flowOK=%v siteRoot=%v file=%q siteFile=%q sets=%d setSites=%d)", flowOK, site.RootType != nil, filePath, site.File, len(index.SetsByFile[filePath]), setSites)}
+				return protocol.HoverResult{Status: "unknown", Reason: "no dot type available for this template file"}
 			}
 			current := base
 			for idx, segment := range chain {
@@ -544,18 +537,3 @@ func findVarDecl(tf *TemplateFile, name string, actionIndex int) *FileVarDecl {
 }
 
 // keep imports used by future navigation helpers (os used by utf16Column in types.go).
-
-func debugMatchingKeys[T any](m map[string]T, file string) []string {
-	base := strings.ToLower(filepath.Base(file))
-	var out []string
-	for k := range m {
-		if strings.EqualFold(filepath.Base(k), base) {
-			out = append(out, k)
-		}
-	}
-	sort.Strings(out)
-	if len(out) > 4 {
-		out = out[:4]
-	}
-	return out
-}
