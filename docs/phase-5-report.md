@@ -1,6 +1,6 @@
 # Phase 5 Report — V1.2 VS Code Extension (GitHub Releases)
 
-- **Status:** Implementation complete and hosted PR CI green — merge and V1.2 RC/final release validation pending
+- **Status:** Implementation complete, PR #15 merged (merge commit `c99e9a4`) and hosted CI green — V1.2 RC/final release validation pending
 - **Date:** 2026-12-16
 - **Requirements:** [Phase 5 Requirements](phase-5-requirements.md)
 - **ADR:** [ADR-0004 VS Code Extension Distribution and Packaging](adr/0004-vscode-extension-distribution.md)
@@ -57,6 +57,6 @@ Phase 5 implements the V1.2 GitHub-Releases-only VS Code extension on top of the
 
 - [x] Hosted PR CI green (PR #15, commit `6b89271`): extension unit tests, `vscode-compat` (VS Code 1.91.0/1.148.0 on Linux/macOS/Windows), six-target native executable + VSIX build/clean-install, canonical VSIX verification, and `release-dry-run` metadata validation.
 - [x] Complete two-round repository code review per `AGENTS.md` and address/verify all findings (PR #15 review threads resolved).
-- [ ] Merge implementation PR.
+- [x] Merge implementation PR (PR #15, merge commit `c99e9a4`).
 - [ ] Tag `release.yml` native six-target build/attestation/RC-gate run, publish `v1.2.0-rc.N` with six executables + six VSIXs + `SHA256SUMS` + SBOM + notices, verify published assets/checksums/attestations/macOS signatures and VS Code install commands; triage issues/corpus freeze; then publish final `v1.2.0` repeating the full gate and record final tag/commit/hashes/evidence in this report.
 - [ ] Finalize version/docs/status (`version:set`, notices, roadmap/AGENTS) for the released tag and confirm zero release-blocking bugs and all Phase 5 MUST requirements have evidence.

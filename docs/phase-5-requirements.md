@@ -1,6 +1,6 @@
 # Phase 5 Requirements — V1.2 VS Code Extension (GitHub Releases)
 
-- **Status:** Implemented — VS Code extension, six-target VSIX packaging/verification, tests, release automation, ADR-0004, and docs complete; CI/release validation (`v1.2.0-rc.N`/`v1.2.0`) pending.
+- **Status:** Implemented — VS Code extension, six-target VSIX packaging/verification, tests, release automation, ADR-0004, and docs complete; PR #15 merged with hosted CI green; release validation (`v1.2.0-rc.N`/`v1.2.0`) pending.
 - **Date:** 2026-12-16
 - **Parent roadmap:** [High-Level Roadmap to V1](roadmap.md)
 - **Phase 4 baseline:** [Phase 4 Requirements](phase-4-requirements.md), [Phase 4 Report](phase-4-report.md), and [ADR-0003](adr/0003-single-binary-distribution.md)
