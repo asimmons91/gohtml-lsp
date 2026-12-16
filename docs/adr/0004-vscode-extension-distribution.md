@@ -1,6 +1,6 @@
 # ADR-0004: VS Code Extension Distribution and Packaging
 
-- **Status:** Accepted
+- **Status:** Accepted — amended by [ADR-0005](0005-v1.3-editor-workspace-contract.md) for Phase 6/V1.3 multi-root scope and VS Code minimum-floor policy
 - **Date:** 2026-12-16
 - **Context:** [Phase 5 Requirements](../phase-5-requirements.md), [Phase 5 Report](../phase-5-report.md)
 - **Related:** [ADR-0001](0001-runtime-contract.md), [ADR-0002](0002-inline-js-contract.md), [ADR-0003](0003-single-binary-distribution.md)
